@@ -1,0 +1,229 @@
+import 'server-only';
+import { ObjectId } from 'mongodb';
+import { getDb } from '@/lib/db/mongo';
+import { COLLECTIONS } from '@/lib/db/collections';
+import type { CommentDoc, ProjectDoc, ProjectStatus, SprintDoc, TaskDoc } from '@/lib/db/types';
+import { findPeople, type Person } from '@/lib/authx/directory';
+import type { UserRole } from '@/lib/auth/roles';
+import { PRIORITY_RANK, type TaskPriority, type TaskType } from '@/lib/tasks/constants';
+
+export const ASSIGNED_PAGE_SIZE = 10;
+
+export interface AssignedTaskRow {
+  id: string;
+  taskCode: string;
+  title: string;
+  type: TaskType;
+  priority: TaskPriority;
+  statusName: string;
+  /** Parent's code for sub-tasks, shown as "PARENT / title". */
+  parentCode: string | null;
+}
+
+export interface AssignedTasksPage {
+  rows: AssignedTaskRow[];
+  total: number;
+  page: number;
+  pageCount: number;
+}
+
+/**
+ * Open (not Done) tasks assigned to the given user, highest priority first.
+ * Callers pass the signed-in user's id from requireUser() — never a client-supplied id.
+ */
+export async function getAssignedOpenTasks(userId: string, page: number): Promise<AssignedTasksPage> {
+  const db = await getDb();
+  const tasks = await db
+    .collection<TaskDoc>(COLLECTIONS.tasks)
+    .find({ assigneeId: userId, type: { $exists: true } })
+    .toArray();
+
+  const projectIds = [...new Set(tasks.map((task) => task.projectId.toHexString()))].map((id) => new ObjectId(id));
+  const projects = await db
+    .collection<ProjectDoc>(COLLECTIONS.projects)
+    .find({ _id: { $in: projectIds } }, { projection: { statuses: 1 } })
+    .toArray();
+  const statusById = new Map(
+    projects.flatMap((project) =>
+      project.statuses.map((status) => [`${project._id.toHexString()}:${status.id}`, status] as const),
+    ),
+  );
+
+  const parentIds = tasks.flatMap((task) => (task.parentId ? [task.parentId] : []));
+  const parents = parentIds.length
+    ? await db
+        .collection<TaskDoc>(COLLECTIONS.tasks)
+        .find({ _id: { $in: parentIds } }, { projection: { taskCode: 1 } })
+        .toArray()
+    : [];
+  const parentCodeById = new Map(parents.map((parent) => [parent._id.toHexString(), parent.taskCode]));
+
+  const open = tasks
+    .map((task) => ({ task, status: statusById.get(`${task.projectId.toHexString()}:${task.statusId}`) }))
+    .filter(({ status }) => status?.category !== 'done')
+    .sort(
+      (a, b) =>
+        PRIORITY_RANK[b.task.priority] - PRIORITY_RANK[a.task.priority] ||
+        b.task.updatedAt.getTime() - a.task.updatedAt.getTime(),
+    );
+
+  const pageCount = Math.max(1, Math.ceil(open.length / ASSIGNED_PAGE_SIZE));
+  const current = Math.min(Math.max(1, page), pageCount);
+  const start = (current - 1) * ASSIGNED_PAGE_SIZE;
+
+  return {
+    total: open.length,
+    page: current,
+    pageCount,
+    rows: open.slice(start, start + ASSIGNED_PAGE_SIZE).map(({ task, status }) => ({
+      id: task._id.toHexString(),
+      taskCode: task.taskCode,
+      title: task.title,
+      type: task.type,
+      priority: task.priority,
+      statusName: status?.name ?? 'Unknown',
+      parentCode: task.parentId ? (parentCodeById.get(task.parentId.toHexString()) ?? null) : null,
+    })),
+  };
+}
+
+export interface PersonRef {
+  id: string;
+  name: string;
+  /** Shown on the profile card when a name is clicked. */
+  email?: string;
+  role?: UserRole;
+  avatar?: string | null;
+}
+
+export interface RelatedTask {
+  taskCode: string;
+  title: string;
+  type: TaskType;
+  status: ProjectStatus | null;
+  assigneeName: string | null;
+}
+
+export interface TaskDetail {
+  id: string;
+  taskCode: string;
+  title: string;
+  description: string;
+  acceptanceCriteria: string;
+  type: TaskType;
+  priority: TaskPriority;
+  status: ProjectStatus;
+  storyPoints: number | null;
+  labels: string[];
+  /** Name of the sprint the task is in, or null for the backlog. */
+  sprintName: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  assignee: PersonRef | null;
+  reporter: PersonRef | null;
+  parent: { taskCode: string; title: string } | null;
+  /** The epic this work item belongs to. */
+  epic: { id: string; taskCode: string; title: string } | null;
+  /** Epics of the same project, for the Epic edit list. */
+  epicOptions: { id: string; taskCode: string; title: string }[];
+  project: { name: string; projectCode: string; statuses: ProjectStatus[] };
+  subtasks: RelatedTask[];
+  /** Epics only: the work items grouped under it. */
+  epicItems: RelatedTask[];
+  comments: { id: string; author: PersonRef | null; body: string; createdAt: Date }[];
+}
+
+/** AuthX people by EmpId, as the small shape pages need. */
+export async function peopleById(ids: Iterable<string | null | undefined>): Promise<Map<string, PersonRef>> {
+  const people = await findPeople(ids);
+  return new Map([...people].map(([id, person]) => [id, toPersonRef(person)]));
+}
+
+function toPersonRef(person: Person): PersonRef {
+  return { id: person.id, name: person.name, email: person.email, role: person.role, avatar: person.avatar };
+}
+
+/** Everything the task page shows. Everyone can view every task, so no access filter here. */
+export async function getTaskDetail(taskCode: string): Promise<TaskDetail | null> {
+  const db = await getDb();
+  const tasks = db.collection<TaskDoc>(COLLECTIONS.tasks);
+  // `type` filter keeps the earlier build's task documents (same collection) out.
+  const task = await tasks.findOne({ taskCode, type: { $exists: true } });
+  if (!task) {
+    return null;
+  }
+  const project = await db.collection<ProjectDoc>(COLLECTIONS.projects).findOne({ _id: task.projectId });
+  if (!project) {
+    return null;
+  }
+
+  const [parent, epic, subtasks, epicItems, comments, projectEpics] = await Promise.all([
+    task.parentId ? tasks.findOne({ _id: task.parentId }, { projection: { taskCode: 1, title: 1 } }) : null,
+    task.epicId ? tasks.findOne({ _id: task.epicId }, { projection: { taskCode: 1, title: 1 } }) : null,
+    tasks.find({ parentId: task._id }).sort({ order: 1, createdAt: 1 }).toArray(),
+    task.type === 'epic' ? tasks.find({ epicId: task._id }).sort({ seq: 1 }).toArray() : [],
+    db.collection<CommentDoc>(COLLECTIONS.comments).find({ taskId: task._id }).sort({ createdAt: -1 }).toArray(),
+    task.type === 'epic' || task.type === 'subtask'
+      ? []
+      : tasks
+          .find({ projectId: task.projectId, type: 'epic' }, { projection: { taskCode: 1, title: 1 } })
+          .sort({ seq: 1 })
+          .toArray(),
+  ]);
+
+  const people = await peopleById([
+    ...(task.assigneeId ? [task.assigneeId] : []),
+    task.reporterId,
+    ...[...subtasks, ...epicItems].flatMap((related) => (related.assigneeId ? [related.assigneeId] : [])),
+    ...comments.map((comment) => comment.authorId),
+  ]);
+  const statusOf = (statusId: string) => project.statuses.find((status) => status.id === statusId) ?? null;
+  const sortedStatuses = [...project.statuses].sort((a, b) => a.order - b.order);
+  const toRelated = (related: TaskDoc): RelatedTask => ({
+    taskCode: related.taskCode,
+    title: related.title,
+    type: related.type,
+    status: statusOf(related.statusId),
+    assigneeName: related.assigneeId ? (people.get(related.assigneeId)?.name ?? null) : null,
+  });
+
+  return {
+    id: task._id.toHexString(),
+    taskCode: task.taskCode,
+    title: task.title,
+    description: task.description,
+    acceptanceCriteria: task.acceptanceCriteria ?? '',
+    type: task.type,
+    priority: task.priority,
+    status: statusOf(task.statusId) ?? sortedStatuses[0],
+    storyPoints: task.storyPoints,
+    labels: task.labels,
+    sprintName: task.sprintId
+      ? ((
+          await db
+            .collection<SprintDoc>(COLLECTIONS.sprints)
+            .findOne({ _id: task.sprintId }, { projection: { name: 1 } })
+        )?.name ?? null)
+      : null,
+    createdAt: task.createdAt,
+    updatedAt: task.updatedAt,
+    assignee: task.assigneeId ? (people.get(task.assigneeId) ?? null) : null,
+    reporter: people.get(task.reporterId) ?? null,
+    parent: parent ? { taskCode: parent.taskCode, title: parent.title } : null,
+    epic: epic ? { id: epic._id.toHexString(), taskCode: epic.taskCode, title: epic.title } : null,
+    epicOptions: projectEpics.map((item) => ({
+      id: item._id.toHexString(),
+      taskCode: item.taskCode,
+      title: item.title,
+    })),
+    project: { name: project.name, projectCode: project.projectCode, statuses: sortedStatuses },
+    subtasks: subtasks.map(toRelated),
+    epicItems: epicItems.map(toRelated),
+    comments: comments.map((comment) => ({
+      id: comment._id.toHexString(),
+      author: people.get(comment.authorId) ?? null,
+      body: comment.body,
+      createdAt: comment.createdAt,
+    })),
+  };
+}

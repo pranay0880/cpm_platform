@@ -5,6 +5,17 @@
   --foreground: #171717;
 }
 
+/* AAPMOR brand: royal blue. brand-700 is the primary colour (#4169E1, 4.8:1 on white); use 800/900 for hover/active. */
+@theme {
+  --color-brand-50: #eef2fd;
+  --color-brand-100: #dce4fb;
+  --color-brand-200: #b9c9f6;
+  --color-brand-600: #5a7fe8;
+  --color-brand-700: #4169e1;
+  --color-brand-800: #3457c8;
+  --color-brand-900: #2a46a3;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
