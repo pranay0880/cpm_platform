@@ -1,12 +1,12 @@
 import 'server-only';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { after } from 'next/server';
-import { headers } from 'next/headers';
 import type { ObjectId } from 'mongodb';
 import { getDb } from '@/lib/db/mongo';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ProjectDoc, TaskDoc, TeamsChannelDoc } from '@/lib/db/types';
 import { findPeople } from '@/lib/authx/directory';
+import { appUrl } from '@/lib/app-url';
 import { TASK_TYPE_LABELS } from '@/lib/tasks/constants';
 import { buildChannelMessage, type ChannelCard } from '@/lib/teams/card';
 import type { TeamsEventKey } from '@/lib/teams/events';
@@ -211,27 +211,6 @@ function describeFailure(status: number, body: string): string {
     return 'Teams answered 429: too many messages in a short time. Later messages will go through.';
   }
   return `Teams answered ${status}${body ? `: ${body}` : '.'}`;
-}
-
-/** Absolute app address for links in cards: APP_URL, else Vercel's production domain, else this request's host. */
-async function appUrl(): Promise<string | null> {
-  const configured = process.env.APP_URL?.trim().replace(/\/+$/, '');
-  if (configured) {
-    return configured;
-  }
-  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
-    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
-  }
-  try {
-    const list = await headers();
-    const host = list.get('x-forwarded-host') ?? list.get('host');
-    if (host) {
-      return `${list.get('x-forwarded-proto') ?? (host.startsWith('localhost') ? 'http' : 'https')}://${host}`;
-    }
-  } catch {
-    // Outside a request.
-  }
-  return null;
 }
 
 /** Sends a test card now (not after the response), so the settings page can show the result. */

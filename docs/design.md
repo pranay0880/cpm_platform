@@ -307,7 +307,7 @@ Index: `{ projectId: 1, state: 1, createdAt: -1 }`.
 
 ### Files (as built)
 - **Task attachments** are stored in MongoDB **GridFS**, in the `attachments` bucket, not in outside object storage. That's simple at our scale and keeps backups in one place; revisit if storage grows.
-  - Limits (`src/lib/attachments/rules.ts`): **5 MB per file, 10 files per task**.
+  - Limits (`src/lib/attachments/rules.ts`): **4 MB per file, 10 files per task**. 4 MB keeps uploads under Vercel’s 4.5 MB request limit.
   - Allowed types: images, PDF, text, CSV, JSON, ZIP and Office documents. SVG and HTML are refused because they can run script.
   - Deleting is permanent (there's no trash). History records who removed which file.
 - **Profile pictures** are stored in the GridFS `avatars` bucket.
@@ -369,7 +369,7 @@ Accessibility target: **WCAG 2.2 AA**. Board drag-and-drop must also work from t
 
 ### 7.1 Notifications (as built)
 
-These are notifications **inside the app**, to one person each. Posts to a project's Teams channel are separate (§7.8); email comes later (§9). Notifications are never sent to the person who caused them or to users without app access. If creating one fails, the action that triggered it still succeeds.
+These are notifications **inside the app**, to one person each. Posts to a project's Teams channel are separate (§7.8); the important ones are also emailed (§7.9). Notifications are never sent to the person who caused them or to users without app access. If creating one fails, the action that triggered it still succeeds.
 
 | Event | Who gets it |
 |---|---|
@@ -437,6 +437,15 @@ Each project can post its updates to one Teams channel, through a **Teams Workfl
 - **Reliability:** posts run after the response (`after()` from `next/server`) with a 10-second timeout, and failures never affect the change. They are best-effort: not retried. The last result (delivered, or the error such as "workflow deleted") shows on the Settings tab.
 - **Limits:** the workflow runs as the person who created it in Teams; if they leave, it stops and must be recreated. Microsoft throttles very busy workflows. Everyone in the channel sees what is posted (ticket titles, comment excerpts), so keep comment posts off if the channel includes people outside the project.
 
+### 7.9 Email notifications (as built)
+
+- **What is emailed, instantly:** assigned to you, @mentioned, needs your approval, ready to close, due today or tomorrow, overdue (`EMAILED_TYPES` in `src/lib/email/notification-template.ts`). Comments, status changes, sprint and poker notices stay in the bell only. The email goes to the same people as the bell notification, so the actor never gets one about their own action.
+- **Turning it off:** each person has "Email me about important notifications" on their own profile (`userSettings.emailNotifications`, on unless switched off). The footer of every email links there.
+- **Daily reminders:** due-date and sprint reminders used to be created only when the person opened the app. A Vercel Cron Job (`/api/cron/reminders`, about 9:00 IST; no secret: extra calls send nothing twice) now creates them for everyone each morning, so the emails arrive before people open the app. Each reminder is still created once per item per day, so nothing is sent twice.
+- **Sending:** SMTP via nodemailer (`src/lib/email/mailer.ts`), with the same settings names as AAPMOR's other internal apps (`SMTP_HOST`, `SMTP_PORT`, `SMTP_MAIL`, `SMTP_PASSWORD`, `EMAIL_FROM`). Currently a Gmail account. Emails go out after the response (`after()`), one connection per batch; failures are logged (subject only) and never affect the change. Best-effort: no retries or queue. Without SMTP settings nothing is sent.
+- **Content:** subject `[CPM] Assigned to you: P1-0004 Title`, a one-line summary, the ticket, the comment excerpt for mentions, and an **Open in Project Hub** button (links use `APP_URL`, else Vercel's production domain). Plain HTML with a text version.
+- **Later:** a daily digest of other unread notifications; sending from an aapmor.com address (Microsoft 365 or a verified domain) so emails don't come from a Gmail address.
+
 ---
 
 ## 8. Application structure (proposed)
@@ -471,7 +480,7 @@ scripts/
 | **3. Scrum** | Backlog, sprints, story points, sprint board, close-sprint flow (move unfinished tasks) | A Scrum Master can run a full sprint | **Built,** plus: create the next sprint on completion, days-left chip, planning poker (§7.6). Per-project Scrum Masters are open (Q11). |
 | **4. Workflows & approvals** | Custom statuses + categories, optional transitions, approval steps, approvals inbox, project closure approval | A non-IT approval flow works end to end | **Not built.** Statuses and categories exist; the `requiresApproval` flag is only used for notifications and the Manager dashboard. |
 | **5. Reports** | Project dashboard, overdue list, burndown, workload | Managers can answer "what's late and who's overloaded?" | **Built:** Reports tab (burndown, velocity), role dashboards (§7.4), person progress (§7.5). |
-| **6. Notifications** | Email via SMTP (assigned, approval needed, due soon), in-app notifications | Matches `SMTP_*` in `.env.example` | **In-app done** (§7.1). **Teams channel posts done** (§7.8, Workflows webhook per project). Email not started; it needs mail server access. Personal Teams messages (Graph) not started; they need Microsoft 365 admin approval. |
+| **6. Notifications** | Email via SMTP (assigned, approval needed, due soon), in-app notifications | Matches `SMTP_*` in `.env.example` | **In-app done** (§7.1). **Teams channel posts done** (§7.8, Workflows webhook per project). **Email done** (§7.9, SMTP, important events only, daily reminders job). Personal Teams messages (Graph) not started; they need Microsoft 365 admin approval. |
 | **7. Later** | Attachments, search, time logs, CSV export | | **Attachments done** (§5). Search started. Time logs and CSV export not started. |
 | **8. Governance (new)** | Risks and issues register, project budgets (Fixed Bid / T&M burn), resource allocation % and bench, client change requests, document repository, client/stakeholder role | Each fills its Manager dashboard panel with real data | **Not started.** The Manager dashboard already has placeholder panels for risks, budget and allocation. |
 

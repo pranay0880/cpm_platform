@@ -3,9 +3,10 @@ const nextConfig = {
   /* config options here */
   experimental: {
     agentFeedback: true,
-    // Ticket attachments: up to 10 MB per file, plus room for multipart overhead.
-    serverActions: { bodySizeLimit: '11mb' },
-    proxyClientMaxBodySize: '11mb',
+    // Ticket attachments: up to 4 MB per file (src/lib/attachments/rules.ts), plus room for multipart overhead.
+    // Vercel itself refuses request bodies over 4.5 MB.
+    serverActions: { bodySizeLimit: '5mb' },
+    proxyClientMaxBodySize: '5mb',
   },
   cacheComponents: true,
   partialPrefetching: true,

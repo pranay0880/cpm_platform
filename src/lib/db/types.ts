@@ -10,6 +10,8 @@ export interface UserSettingsDoc {
   _id: PersonId;
   /** "preset:<id>" or "upload:<version>"; missing/null shows initials. */
   avatar?: string | null;
+  /** Email for important notifications (docs/design.md §7.9). Missing means on. */
+  emailNotifications?: boolean;
   updatedAt: Date;
 }
 

@@ -64,6 +64,9 @@ To deploy from a laptop instead: `npm i -g vercel`, then `vercel link` and `verc
 | `AUTHX_JWT_SECRET` | the key AuthX signs tokens with | Needed once `LOGIN_MODE=authx`; without it, AuthX tokens aren't verified (design.md Q14). Mark it *Sensitive*. |
 | `AUTHX_PROJECT_CODE` | `AAP-SPM` | Optional; this is the default. |
 | `APP_TIME_ZONE` | `Asia/Kolkata` | Optional; this is the default. Vercel's servers run in UTC, so this keeps "today", due dates and sprint days correct. |
+| `SMTP_HOST`, `SMTP_PORT` | e.g. `smtp.gmail.com`, `465` | Needed for email notifications. Port 465 uses TLS; 587 uses STARTTLS. |
+| `SMTP_MAIL`, `SMTP_PASSWORD` | the sending account and its password | Needed for email. For Gmail use an **App Password**, not the account password. Mark the password *Sensitive*. |
+| `EMAIL_FROM` | e.g. `Project Hub <aapmorblogs@gmail.com>` | Optional; defaults to `Project Hub <SMTP_MAIL>`. Gmail only keeps a different address if it's a verified "Send mail as" alias. |
 | `TEAMS_WEBHOOK_SECRET` | a random string of 32+ characters | Needed to connect project Teams channels (Settings tab). It encrypts the saved webhook URLs: use the **same value** locally and on Vercel if they share a database, and don't change it later, or saved channels must be reconnected. Mark it *Sensitive*. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. |
 | `APP_URL` | `https://cpm-platform-ecru.vercel.app` | Optional. Address used in Teams message links; defaults to Vercel's production domain. Set it if you add a custom domain. |
 | `MONGODB_DNS_SERVERS`, `NEXT_TEST_WASM_DIR` | *(don't set)* | Workarounds for local Windows machines only. |
@@ -72,13 +75,10 @@ Set the production variables for the **Production** environment. If previews sho
 
 ## Known limits on Vercel
 
-- **Attachment size:** Vercel refuses request bodies over **4.5 MB**. Attachments currently allow **5 MB** (`MAX_ATTACHMENT_BYTES` in `src/lib/attachments/rules.ts`), so files between about 4.4 and 5 MB are rejected by Vercel with a generic error instead of the app's own message. Options:
-  - lower the limit to 4 MB, which is the simplest; or
-  - upload large files straight from the browser to object storage such as Vercel Blob, which is a bigger change.
-
-  Profile pictures (1 MB limit) aren't affected.
+- **Attachment size:** Vercel refuses request bodies over **4.5 MB**, so attachments are limited to **4 MB** per file (`MAX_ATTACHMENT_BYTES` in `src/lib/attachments/rules.ts`). Larger files would need uploads straight from the browser to object storage such as Vercel Blob. Profile pictures (1 MB limit) aren't affected.
 - **Polling:** the bell (every 45 s), Board and Backlog (every 30 s) and planning poker (every 2 s while a session is open) each call the server. At our size that's well within Vercel's limits, but it does count towards function usage.
-- **No scheduled jobs needed yet.** Reminders are created when people open the app (design.md §7.1). Email notifications will need a Vercel Cron Job later.
+- **Daily job:** `vercel.json` runs `/api/cron/reminders` once a day at 03:30 UTC (about 9:00 IST). On the free (Hobby) plan Vercel may run it any time within that hour. It creates due-date and sprint reminders for everyone and emails them (design.md §7.9).
+- **Email volume:** a normal Gmail account sends at most about 500 emails a day. Only important events are emailed, so that is plenty at our size.
 - **Database connections:** the MongoDB client is created once per server instance and reused (`src/lib/db/mongo.ts`). Atlas free and shared tiers have connection caps. If you see "too many connections" under load, move to a dedicated tier or lower `maxPoolSize` in the connection string, for example `&maxPoolSize=10`.
 
 ## After deploying: smoke test

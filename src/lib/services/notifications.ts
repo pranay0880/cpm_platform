@@ -8,6 +8,7 @@ import { companyToday } from '@/lib/sprints/next';
 import { formatDueDate } from '@/lib/tasks/due-date';
 import { activeAppUserIds, findPeople, listActivePeople } from '@/lib/authx/directory';
 import { formatDateTime } from '@/lib/format';
+import { emailNotifications } from '@/lib/services/notification-email';
 
 /** Read notifications are deleted this long after they were read (TTL index). */
 const KEEP_READ_DAYS = 90;
@@ -82,9 +83,13 @@ export async function notify(input: NotifyInput): Promise<void> {
       readAt: null,
       createdAt: now,
     };
-    await (
-      await notifications()
-    ).insertMany([...recipients].map((recipientId) => ({ ...base, _id: new ObjectId(), recipientId })));
+    const docs: NotificationDoc[] = [...recipients].map((recipientId) => ({
+      ...base,
+      _id: new ObjectId(),
+      recipientId,
+    }));
+    await (await notifications()).insertMany(docs);
+    emailNotifications(docs);
   } catch (cause) {
     console.error('notify failed', input.type, cause);
   }
@@ -324,7 +329,8 @@ type Reminder = Omit<NotificationDoc, '_id' | 'dedupeKey'> & { dedupeKey: string
  * Creates today's reminders for one person, each at most once per day (dedupeKey + unique index):
  * - assigned tickets due today or tomorrow ("Due today") and overdue ones ("Overdue", daily);
  * - for whoever completes sprints (closersOf), active sprints whose last day is today or has passed.
- * Called when the bell checks the unread count, so there is no scheduled job. Never throws.
+ * Called when the bell checks the unread count, and for everyone by the daily job (/api/cron/reminders),
+ * so due-date emails arrive in the morning even if the person has not opened the app. Never throws.
  */
 export async function ensureReminders(user: { id: string; role: UserRole }, now: Date): Promise<void> {
   const last = lastReminderCheck.get(user.id);
@@ -411,7 +417,7 @@ export async function ensureReminders(user: { id: string; role: UserRole }, now:
 
     if (reminders.length > 0) {
       await ensureIndexes();
-      await (
+      const written = await (
         await notifications()
       ).bulkWrite(
         reminders.map((reminder) => ({
@@ -422,6 +428,12 @@ export async function ensureReminders(user: { id: string; role: UserRole }, now:
           },
         })),
         { ordered: false },
+      );
+      // Only reminders created just now (not ones already sent today) are emailed.
+      emailNotifications(
+        Object.entries(written.upsertedIds).map(
+          ([index, id]) => ({ ...reminders[Number(index)], _id: id }) as NotificationDoc,
+        ),
       );
     }
   } catch (cause) {

@@ -11,6 +11,10 @@ import { ActivityLog, items, ProgressSummary, pts, Stat } from '@/components/peo
 import { Avatar } from '@/components/people/avatar';
 import { AvatarPicker } from '@/components/people/avatar-picker';
 import { choosePresetAvatar, removeAvatar, uploadAvatar } from './avatar-actions';
+import { setMyEmailNotifications } from './email-actions';
+import { EmailToggle } from '@/components/people/email-toggle';
+import { emailNotificationsOn } from '@/lib/services/notification-email';
+import { emailConfigured } from '@/lib/email/mailer';
 import { PRIORITY_LABELS } from '@/lib/tasks/constants';
 import { PriorityIcon, TaskTypeIcon } from '@/components/tasks/task-icons';
 import { StatusLozenge } from '@/components/tasks/status-lozenge';
@@ -87,6 +91,7 @@ async function ProfileView({ id, activityLimit }: { id: Promise<string>; activit
     notFound();
   }
   const isSelf = viewer.id === profile.id;
+  const emailOn = isSelf ? await emailNotificationsOn(profile.id) : false;
   const activity = profile.activity;
 
   return (
@@ -118,6 +123,7 @@ async function ProfileView({ id, activityLimit }: { id: Promise<string>; activit
               {profile.email}
             </a>
           </p>
+          {isSelf && <EmailToggle on={emailOn} configured={emailConfigured()} save={setMyEmailNotifications} />}
           {(profile.team || profile.managerName) && (
             <p className="mt-1 text-xs text-zinc-600">
               {profile.team}
