@@ -35,3 +35,14 @@ const dateFormat = new Intl.DateTimeFormat('en-GB', {
 export function formatDate(date: Date): string {
   return dateFormat.format(date);
 }
+
+const timeFormat = new Intl.DateTimeFormat('en-GB', {
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: process.env.APP_TIME_ZONE ?? DEFAULT_TIME_ZONE,
+});
+
+/** e.g. "17:12" in the company time zone. */
+export function formatTime(date: Date): string {
+  return timeFormat.format(date);
+}

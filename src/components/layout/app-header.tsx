@@ -1,4 +1,4 @@
-import { Suspense } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth/dal';
 import { ROLE_LABELS } from '@/lib/auth/roles';
@@ -7,104 +7,178 @@ import { logout } from '@/app/(app)/actions';
 import { canCreateProject, canCreateWorkItem } from '@/lib/auth/permissions';
 import { TASK_TYPE_LABELS } from '@/lib/tasks/constants';
 import { CREATABLE_TYPES } from '@/lib/tasks/creatable';
-import { NavLink } from './nav-link';
+import { countUnread } from '@/lib/services/notifications';
+import { NotificationBell } from '@/components/notifications/notification-bell';
 import { NavMenu } from './nav-menu';
 import { ProfileMenu } from './profile-menu';
+import { SideLink } from './side-link';
+import { NavSection } from './nav-section';
+import { SearchPalette } from './search-palette';
+import { MobileMenuButton, Sidebar, SidebarProvider } from './sidebar';
+import { COLLAPSIBLE_TEXT } from './sidebar-classes';
 
-/** A project's board is "Sprint"; every other project page is "Projects". */
-const BOARD_PATH = '^/projects/[^/]+/board';
-const PROJECTS_PATH = '^/projects(?!/[^/]+/board)';
+const icon = (path: string) => (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d={path} />
+  </svg>
+);
+const ICONS = {
+  dashboard: icon('M2.5 2.5h4.5v5H2.5zM9 2.5h4.5v3H9zM9 7.5h4.5v6H9zM2.5 9.5h4.5v4H2.5z'),
+  backlog: icon('M3 4h10M3 8h10M3 12h10'),
+  sprint: icon('M8 2.5a5.5 5.5 0 1 0 5.5 5.5M8 5v3l2 1.5'),
+  projectList: icon('M8 2 14 5 8 8 2 5zM2 8l6 3 6-3M2 11l6 3 6-3'),
+};
 
-/** Top bar for every signed-in page. Only links to pages that exist. */
-export function AppHeader() {
+/**
+ * Signed-in shell: a collapsible sidebar (navigation, sprints, projects) beside the page,
+ * with a slim top bar holding the mobile menu button, Create and the profile menu.
+ */
+export function AppShell({ children }: { children: ReactNode }) {
   return (
-    <header className="bg-brand-700">
-      <div className="flex h-14 items-center gap-6 px-6">
-        <Link
-          href="/"
-          className="rounded text-base font-semibold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
-        >
-          AAPMOR Project Hub
-        </Link>
-        <nav aria-label="Main">
-          <ul className="flex items-center gap-1">
-            <li>
-              {/* NavLink reads the URL (usePathname), so it needs a Suspense boundary under cacheComponents. */}
-              <Suspense
-                fallback={
-                  <Link href="/" className="rounded px-3 py-2 text-sm font-medium text-white hover:bg-brand-900">
-                    Dashboard
-                  </Link>
-                }
+    <SidebarProvider>
+      <div className="flex flex-1">
+        <Sidebar
+          brand={
+            <Link
+              href="/"
+              className="flex min-w-0 items-center gap-2.5 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+            >
+              <span
+                aria-hidden="true"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-600 to-brand-800 shadow-[0_6px_14px_-6px_rgb(91_76_224/0.7)]"
               >
-                <NavLink href="/">Dashboard</NavLink>
-              </Suspense>
-            </li>
+                <span className="h-3 w-3 rounded-full border-[3px] border-white" />
+              </span>
+              <span className={`truncate text-[15px] leading-tight font-extrabold text-zinc-900 ${COLLAPSIBLE_TEXT}`}>
+                AAPMOR
+                <span className="block text-xs font-medium text-zinc-500">Project Hub</span>
+              </span>
+            </Link>
+          }
+        >
+          <nav aria-label="Main">
+            {/* Links read the URL (usePathname), so they need Suspense boundaries under cacheComponents. */}
             <Suspense fallback={null}>
-              <PlanningMenus />
+              <ul className="space-y-0.5">
+                <li>
+                  <SideLink href="/" icon={ICONS.dashboard}>
+                    Dashboard
+                  </SideLink>
+                </li>
+                <li>
+                  <SideLink href="/backlog" icon={ICONS.backlog}>
+                    Backlog
+                  </SideLink>
+                </li>
+              </ul>
+              <SidebarLists />
             </Suspense>
-          </ul>
-        </nav>
-        <div className="ml-auto">
-          <Suspense fallback={null}>
-            <UserMenu />
-          </Suspense>
+          </nav>
+        </Sidebar>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="flex h-16 items-center justify-end gap-3 px-4 sm:px-6">
+            <MobileMenuButton />
+            <SearchPalette />
+            <Suspense fallback={null}>
+              <CreateMenu />
+              <Notifications />
+              <UserMenu />
+            </Suspense>
+          </header>
+          {children}
         </div>
       </div>
-    </header>
+    </SidebarProvider>
   );
 }
 
-/** Projects dropdown and the Sprint button. Reads data, so it streams in. */
-async function PlanningMenus() {
-  const user = await requireUser();
+/** Open sprints and projects. Reads data, so it streams in. */
+async function SidebarLists() {
+  await requireUser();
   const [projects, sprints] = await Promise.all([listProjectMenu(), listOpenSprints()]);
-  const createItems = [
+  return (
+    <>
+      <NavSection id="sprints" title="Sprints" icon={ICONS.sprint}>
+        {sprints.length === 0 ? (
+          <p className="px-3 py-1 text-sm text-zinc-500">No open sprints.</p>
+        ) : (
+          <ul className="space-y-0.5">
+            {sprints.map((sprint) => (
+              <li key={sprint.id}>
+                <SideLink
+                  href={`/projects/${sprint.projectCode}/board?sprint=${sprint.id}`}
+                  activePattern={`^/projects/${sprint.projectCode}/board`}
+                  trailing={sprint.state === 'planned' ? 'Planned' : sprint.projectCode}
+                >
+                  {sprint.name}
+                </SideLink>
+              </li>
+            ))}
+          </ul>
+        )}
+      </NavSection>
+
+      <NavSection id="projects" title="Projects" icon={ICONS.projectList}>
+        <ul className="space-y-0.5">
+          {projects.map((project) => (
+            <li key={project.projectCode}>
+              <SideLink
+                href={`/projects/${project.projectCode}`}
+                activePattern={`^/projects/${project.projectCode}(?!/board)(/|$)`}
+                trailing={project.projectCode}
+              >
+                {project.name}
+              </SideLink>
+            </li>
+          ))}
+          {/* The full projects table; this section replaces the separate "Projects" link. */}
+          <li>
+            <SideLink href="/projects" activePattern="^/projects/?$">
+              All projects
+            </SideLink>
+          </li>
+        </ul>
+      </NavSection>
+    </>
+  );
+}
+
+async function CreateMenu() {
+  const user = await requireUser();
+  const items = [
     ...(canCreateProject(user) ? [{ href: '/create/project', label: 'Project' }] : []),
     ...(canCreateWorkItem()
       ? CREATABLE_TYPES.map((type) => ({ href: `/create/work-item?type=${type}`, label: TASK_TYPE_LABELS[type] }))
       : []),
   ];
-  const sprintItems = sprints.map((sprint) => ({
-    href: `/projects/${sprint.projectCode}/board?sprint=${sprint.id}`,
-    label: sprint.name,
-    hint: `${sprint.projectName}${sprint.state === 'planned' ? ' · Planned' : ''}`,
-  }));
-
+  if (items.length === 0) {
+    return null;
+  }
   return (
-    <>
-      <li>
-        <NavMenu
-          label="Projects"
-          activePattern={PROJECTS_PATH}
-          items={projects.map((project) => ({
-            href: `/projects/${project.projectCode}`,
-            label: project.name,
-            hint: project.projectCode,
-          }))}
-          footer={{ href: '/projects', label: 'All projects' }}
-          emptyText="No projects yet."
-        />
-      </li>
-      <li>
-        {sprintItems.length === 1 && sprints[0].state === 'active' ? (
-          <NavLink href={sprintItems[0].href} activePattern={BOARD_PATH}>
-            Sprint
-          </NavLink>
-        ) : (
-          <NavMenu label="Sprint" activePattern={BOARD_PATH} items={sprintItems} emptyText="No open sprints." />
-        )}
-      </li>
-      <li>
-        <NavLink href="/backlog">Backlog</NavLink>
-      </li>
-      {createItems.length > 0 && (
-        <li className="ml-2">
-          <NavMenu label="Create" activePattern="^/create" items={createItems} emptyText="Nothing to create." />
-        </li>
-      )}
-    </>
+    <NavMenu
+      label="Create"
+      activePattern="^/create"
+      items={items}
+      emptyText="Nothing to create."
+      variant="primary"
+      align="right"
+    />
   );
+}
+
+async function Notifications() {
+  const user = await requireUser();
+  return <NotificationBell initialCount={await countUnread(user.id)} />;
 }
 
 async function UserMenu() {

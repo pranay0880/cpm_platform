@@ -43,3 +43,33 @@ export function canManageReleases(user: SessionUser): boolean {
 export function canDeleteAttachment(user: SessionUser, attachment: { uploaderId: string }): boolean {
   return user.role === 'manager' || user.role === 'scrum_master' || attachment.uploaderId === user.id;
 }
+
+/** See a person's activity feed: their own, or anyone's for a Manager or Scrum Master. */
+export function canViewPersonActivity(user: SessionUser, personId: string): boolean {
+  return user.role === 'manager' || user.role === 'scrum_master' || user.id === personId;
+}
+
+/** Message shown when canMoveToDone refuses. */
+export const DONE_LOCKED_MESSAGE =
+  'Only a Manager or Scrum Master can move this to Done. Move it to In Review instead.';
+
+/**
+ * Move a ticket into a Done-category status. Managers and Scrum Masters close stories, bugs, spikes and
+ * tasks; Team Leads and Employees can only finish sub-tasks (their own, as canEditTask still applies).
+ */
+export function canMoveToDone(user: SessionUser, task: { type: string }): boolean {
+  return user.role === 'manager' || user.role === 'scrum_master' || task.type === 'subtask';
+}
+
+/**
+ * Set a ticket's assignee, to yourself or anyone else: every role, on any ticket, so people can pick up
+ * and hand over work without a Scrum Master. Only the Assignee field; other fields follow canEditTask.
+ */
+export function canAssignTask(): boolean {
+  return true;
+}
+
+/** Start and run a planning poker session (reveal, vote again, accept, skip, end): Manager and Scrum Master. */
+export function canRunPoker(user: SessionUser): boolean {
+  return user.role === 'manager' || user.role === 'scrum_master';
+}

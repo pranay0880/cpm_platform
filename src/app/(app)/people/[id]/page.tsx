@@ -3,9 +3,11 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { requireUser } from '@/lib/auth/dal';
+import { canViewPersonActivity } from '@/lib/auth/permissions';
 import { ROLE_LABELS } from '@/lib/auth/roles';
-import { getUserProfile } from '@/lib/services/profile';
-import { formatDateTime } from '@/lib/format';
+import { io } from 'next/cache';
+import { ACTIVITY_MAX, ACTIVITY_PAGE, getUserProfile, type UserProfile } from '@/lib/services/profile';
+import { ActivityLog, items, ProgressSummary, pts, Stat } from '@/components/people/progress';
 import { Avatar } from '@/components/people/avatar';
 import { AvatarPicker } from '@/components/people/avatar-picker';
 import { choosePresetAvatar, removeAvatar, uploadAvatar } from './avatar-actions';
@@ -19,22 +21,44 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: 'Profile' };
 }
 
-export default function ProfilePage({ params }: Props) {
+export default function ProfilePage({ params, searchParams }: Props) {
   return (
-    <main className="w-full flex-1 bg-white px-6 py-6">
+    <main className="card mx-4 mb-6 flex-1 px-6 py-6 sm:mx-6 sm:px-8">
       <Suspense fallback={<p className="text-sm text-zinc-600">Loading profile…</p>}>
-        <ProfileView id={params.then((value) => value.id)} />
+        <ProfileView
+          id={params.then((value) => value.id)}
+          activityLimit={searchParams.then((value) => Number(value.activity) || ACTIVITY_PAGE)}
+        />
       </Suspense>
     </main>
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
+function StatusSummary({ profile }: { profile: UserProfile }) {
+  const total = profile.stats.open + profile.stats.done;
   return (
-    <div className="rounded-md border border-zinc-200 px-4 py-3">
-      <dt className="text-xs font-medium uppercase tracking-wide text-zinc-600">{label}</dt>
-      <dd className="mt-1 text-2xl font-semibold text-zinc-900">{value}</dd>
-    </div>
+    <section aria-labelledby="by-status" className="mt-6">
+      <h2 id="by-status" className="text-sm font-semibold text-zinc-900">
+        Tickets by status
+        <span className="ml-2 font-normal text-zinc-600">
+          {items(total)} · {pts(profile.stats.openPoints + profile.stats.donePoints)} assigned
+        </span>
+      </h2>
+      {profile.byStatus.length === 0 ? (
+        <p className="mt-2 text-sm text-zinc-700">No tickets assigned.</p>
+      ) : (
+        <dl className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {profile.byStatus.map((row) => (
+            <Stat
+              key={row.name}
+              label={<StatusLozenge name={row.name} category={row.category} />}
+              value={row.items}
+              note={pts(row.points)}
+            />
+          ))}
+        </dl>
+      )}
+    </section>
   );
 }
 
@@ -50,13 +74,20 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-async function ProfileView({ id }: { id: Promise<string> }) {
+async function ProfileView({ id, activityLimit }: { id: Promise<string>; activityLimit: Promise<number> }) {
   const viewer = await requireUser();
-  const profile = await getUserProfile(await id);
+  const [personId, limit] = await Promise.all([id, activityLimit]);
+  await io();
+  const profile = await getUserProfile(personId, {
+    includeActivity: canViewPersonActivity(viewer, personId),
+    activityLimit: limit,
+    now: new Date(),
+  });
   if (!profile) {
     notFound();
   }
   const isSelf = viewer.id === profile.id;
+  const activity = profile.activity;
 
   return (
     <>
@@ -97,14 +128,19 @@ async function ProfileView({ id }: { id: Promise<string> }) {
         </div>
       </div>
 
-      <dl className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Open items" value={profile.stats.open} />
-        <Stat label="In progress" value={profile.stats.inProgress} />
-        <Stat label="Open story points" value={profile.stats.openPoints} />
-        <Stat label="Done" value={profile.stats.done} />
-      </dl>
+      <StatusSummary profile={profile} />
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
+      {profile.progress && (
+        <div className="mt-6">
+          <Panel title="Progress (last 30 days)">
+            <div className="px-4 py-4">
+              <ProgressSummary progress={profile.progress} whose={isSelf ? 'your' : `${profile.name}’s`} />
+            </div>
+          </Panel>
+        </div>
+      )}
+
+      <div className={`mt-6 grid gap-6 ${activity ? 'lg:grid-cols-[minmax(0,1fr)_24rem]' : ''}`}>
         <Panel title="Assigned work">
           {profile.openWork.length === 0 ? (
             <p className="px-4 py-6 text-sm text-zinc-700">No open items assigned.</p>
@@ -166,31 +202,23 @@ async function ProfileView({ id }: { id: Promise<string> }) {
           )}
         </Panel>
 
-        <Panel title="Recent activity">
-          {profile.activity.length === 0 ? (
-            <p className="px-4 py-6 text-sm text-zinc-700">No activity yet.</p>
-          ) : (
-            <ol className="divide-y divide-zinc-200">
-              {profile.activity.map((entry) => (
-                <li key={entry.id} className="px-4 py-2.5 text-sm">
-                  <p className="text-zinc-800">
-                    {entry.verb}{' '}
-                    {entry.target.href ? (
-                      <Link href={entry.target.href} className="text-brand-800 hover:underline">
-                        {entry.target.label}
-                      </Link>
-                    ) : (
-                      <span className="text-zinc-600">{entry.target.label}</span>
-                    )}
-                  </p>
-                  <p className="mt-0.5 text-xs text-zinc-600">
-                    <time dateTime={entry.at.toISOString()}>{formatDateTime(entry.at)}</time>
-                  </p>
-                </li>
-              ))}
-            </ol>
-          )}
-        </Panel>
+        {activity && (
+          <Panel title="Activity log">
+            <div className="max-h-[36rem] overflow-y-auto">
+              <ActivityLog
+                activity={activity}
+                more={
+                  profile.activityHasMore
+                    ? {
+                        href: `?activity=${Math.min(activity.length + ACTIVITY_PAGE * 2, ACTIVITY_MAX)}`,
+                        label: 'Show older activity',
+                      }
+                    : null
+                }
+              />
+            </div>
+          </Panel>
+        )}
       </div>
     </>
   );

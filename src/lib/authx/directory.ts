@@ -75,7 +75,7 @@ function appUserFilter(): Filter<AuthxUserDoc> {
   };
 }
 
-function escapeRegex(text: string): string {
+export function escapeRegex(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
@@ -166,3 +166,34 @@ export async function listActivePeople(): Promise<Person[]> {
     .toArray();
   return withAvatars(users);
 }
+
+/** Active app users whose name, email or EmpId contains `text` (case-insensitive). For search. */
+export async function searchPeople(text: string, limit: number): Promise<Person[]> {
+  const pattern = { $regex: escapeRegex(text), $options: 'i' };
+  const users = await (
+    await authxUsers()
+  )
+    .find(
+      { $and: [appUserFilter(), { $or: [{ FullName: pattern }, { Email: pattern }, { EmpId: pattern }] }] },
+      { projection: PERSON_PROJECTION },
+    )
+    .sort({ FullName: 1 })
+    .limit(limit)
+    .toArray();
+  return withAvatars(users);
+}
+
+/** The given EmpIds that are active app users (others are skipped, e.g. for notifications). */
+export async function activeAppUserIds(empIds: Iterable<string>): Promise<Set<string>> {
+  const ids = [...new Set(empIds)];
+  if (ids.length === 0) {
+    return new Set();
+  }
+  const users = await (
+    await authxUsers()
+  )
+    .find({ EmpId: { $in: ids }, ...appUserFilter() }, { projection: { _id: 0, EmpId: 1 } })
+    .toArray();
+  return new Set(users.map((user) => user.EmpId));
+}
+

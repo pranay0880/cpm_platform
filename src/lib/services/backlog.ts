@@ -3,6 +3,7 @@ import { getDb } from '@/lib/db/mongo';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ProjectDoc, ProjectStatus, SprintDoc, TaskDoc } from '@/lib/db/types';
 import { findPeople } from '@/lib/authx/directory';
+import { planNextSprint } from '@/lib/services/sprint-next';
 import type { TaskPriority, TaskType } from '@/lib/tasks/constants';
 
 export interface BacklogRow {
@@ -26,6 +27,8 @@ export interface BacklogSection {
   goal: string;
   rows: BacklogRow[];
   points: number;
+  /** Active sprint only: the name "Create the next sprint" would give, e.g. "R1 Sprint 2". */
+  nextSprintName: string | null;
 }
 
 export interface ProjectBacklog {
@@ -84,9 +87,12 @@ export async function getProjectBacklog(projectCode: string): Promise<ProjectBac
 
   const openSprintIds = new Set(sprints.map((sprint) => sprint._id.toHexString()));
   const ordered = [...sprints].sort((a, b) => (a.state === b.state ? 0 : a.state === 'active' ? -1 : 1));
+  const active = sprints.find((sprint) => sprint.state === 'active');
+  const nextName = active ? (await planNextSprint(db, active)).name : null;
   const sections: BacklogSection[] = ordered.map((sprint) => {
     const rows = tasks.filter((task) => task.sprintId?.equals(sprint._id)).map(toRow);
     return {
+      nextSprintName: sprint.state === 'active' ? nextName : null,
       sprintId: sprint._id.toHexString(),
       name: sprint.name,
       state: sprint.state,
@@ -111,6 +117,7 @@ export async function getProjectBacklog(projectCode: string): Promise<ProjectBac
     endDate: null,
     goal: '',
     rows: backlogRows,
+    nextSprintName: null,
     points: sumPoints(backlogRows),
   });
 

@@ -6,19 +6,23 @@ import type { ActionState } from '@/app/(app)/tasks/[code]/actions';
 interface StatusOption {
   id: string;
   name: string;
+  /** Shown but not selectable, e.g. Done for people who may not close this ticket. */
+  locked?: boolean;
 }
 
 interface StatusMenuProps {
   currentStatus: StatusOption;
   statuses: StatusOption[];
   action: (prev: ActionState | undefined, formData: FormData) => Promise<ActionState>;
+  /** Why locked statuses can't be chosen (tooltip and screen-reader text). */
+  lockedReason?: string;
 }
 
 /**
  * Button showing the current status; opens a list of the other statuses as submit buttons.
  * Nothing changes until the user picks one (no change-on-select).
  */
-export function StatusMenu({ currentStatus, statuses, action }: StatusMenuProps) {
+export function StatusMenu({ currentStatus, statuses, action, lockedReason }: StatusMenuProps) {
   const [state, formAction, pending] = useActionState(action, undefined);
   const [open, setOpen] = useState(false);
   const menuId = useId();
@@ -67,7 +71,7 @@ export function StatusMenu({ currentStatus, statuses, action }: StatusMenuProps)
             setOpen(false);
             formAction(formData);
           }}
-          className="absolute right-0 z-10 mt-1 min-w-44 rounded border border-zinc-200 bg-white py-1 shadow-lg"
+          className="absolute right-0 z-10 mt-1 min-w-44 rounded-2xl border border-zinc-200/80 bg-white py-1 shadow-pop"
         >
           <p className="px-3 py-1 text-xs font-semibold text-zinc-600">Move to</p>
           <ul>
@@ -75,14 +79,33 @@ export function StatusMenu({ currentStatus, statuses, action }: StatusMenuProps)
               .filter((status) => status.id !== currentStatus.id)
               .map((status) => (
                 <li key={status.id}>
-                  <button
-                    type="submit"
-                    name="statusId"
-                    value={status.id}
-                    className="block w-full px-3 py-1.5 text-left text-sm text-zinc-900 hover:bg-zinc-100 focus:bg-zinc-100 focus:outline-none"
-                  >
-                    {status.name}
-                  </button>
+                  {status.locked ? (
+                    <span
+                      title={lockedReason}
+                      className="flex w-full cursor-not-allowed items-center justify-between gap-2 px-3 py-1.5 text-left text-sm text-zinc-500"
+                    >
+                      {status.name}
+                      <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
+                        <path
+                          d="M4.5 7V5a3.5 3.5 0 0 1 7 0v2M3.5 7h9v6.5h-9z"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      <span className="sr-only">(not available: {lockedReason})</span>
+                    </span>
+                  ) : (
+                    <button
+                      type="submit"
+                      name="statusId"
+                      value={status.id}
+                      className="block w-full px-3 py-1.5 text-left text-sm text-zinc-900 hover:bg-zinc-100 focus:bg-zinc-100 focus:outline-none"
+                    >
+                      {status.name}
+                    </button>
+                  )}
                 </li>
               ))}
           </ul>

@@ -52,7 +52,7 @@ export function ProfileMenu({
         aria-controls={menuId}
         aria-label={`Your profile and settings: ${user.name}`}
         onClick={() => setOpen((value) => !value)}
-        className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-sm font-semibold text-brand-800 ring-2 ring-white/40 hover:ring-white focus:outline-none focus-visible:ring-4 focus-visible:ring-white"
+        className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-sm font-semibold text-brand-800 ring-2 ring-white shadow-card hover:ring-brand-200 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-200"
       >
         <Avatar userId={user.id} name={user.name} avatar={user.avatar} size="md" />
       </button>
@@ -60,7 +60,7 @@ export function ProfileMenu({
       {open && (
         <div
           id={menuId}
-          className="absolute right-0 z-30 mt-2 w-72 rounded-md border border-zinc-200 bg-white py-1 shadow-lg"
+          className="absolute right-0 z-30 mt-2 w-72 rounded-2xl border border-zinc-200/80 bg-white py-1 shadow-pop"
         >
           <div className="flex items-center gap-3 border-b border-zinc-200 px-4 py-3">
             <Avatar userId={user.id} name={user.name} avatar={user.avatar} size="lg" />

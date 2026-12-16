@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function CreateProjectPage() {
   return (
-    <main className="w-full flex-1 bg-white px-6 py-6">
+    <main className="card mx-4 mb-6 flex-1 px-6 py-6 sm:mx-6 sm:px-8">
       <h1 className="text-2xl font-semibold text-zinc-900">Create project</h1>
       <p className="mt-1 text-sm text-zinc-700">
         Fields marked <span aria-hidden="true">*</span>

@@ -78,6 +78,8 @@ export interface TaskDoc {
   storyPoints: number | null;
   /** Conditions that must hold for the item to be accepted. Older documents have none. */
   acceptanceCriteria?: string;
+  /** People who get updates about this item (reporter, assignee, commenters). Older documents have none. */
+  watcherIds?: PersonId[];
   labels: string[];
   order: number;
   createdAt: Date;
@@ -106,6 +108,8 @@ export interface ActivityDoc {
     | 'task.updated'
     | 'task.subtask_added'
     | 'sprint.created'
+    | 'sprint.started'
+    | 'sprint.completed'
     | 'task.attachment_added'
     | 'task.attachment_removed';
   entityType: 'task' | 'project' | 'release' | 'sprint';
@@ -144,6 +148,88 @@ export interface SprintDoc {
   startDate: Date | null;
   endDate: Date | null;
   state: 'planned' | 'active' | 'closed';
+  /** Set by "Start sprint". */
+  startedAt?: Date;
+  /** Story points in the sprint when it started (velocity's "committed"). */
+  committedPoints?: number;
+  /** Set by "Complete sprint". */
+  completedAt?: Date;
+  /** Story points done when the sprint was completed (velocity's "completed"). */
+  completedPoints?: number;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export type NotificationType =
+  | 'mention'
+  | 'commented'
+  | 'assigned'
+  | 'unassigned'
+  | 'status_changed'
+  | 'approval_needed'
+  | 'ready_to_close'
+  | 'sprint_started'
+  | 'sprint_completed'
+  | 'due_soon'
+  | 'overdue'
+  | 'sprint_ending'
+  | 'sprint_overdue'
+  | 'poker_started';
+
+/** One in-app notification for one person. Text is built when shown, from these fields. */
+export interface NotificationDoc {
+  _id: ObjectId;
+  recipientId: PersonId;
+  /** Who caused it; null for system reminders (due dates). */
+  actorId: PersonId | null;
+  type: NotificationType;
+  projectId: ObjectId | null;
+  taskId: ObjectId | null;
+  /** What it is about, e.g. "P1-0004 Board columns overflow". */
+  subject: string | null;
+  /** Extra words for the message, e.g. the new status name. */
+  detail: string | null;
+  /** A short quote, e.g. the start of a comment. */
+  excerpt: string | null;
+  /** Where clicking it goes. */
+  href: string;
+  /** Set for reminders so each is created once (e.g. "due:<taskId>:2026-12-16"). */
+  dedupeKey?: string;
+  readAt: Date | null;
+  createdAt: Date;
+}
+
+/** One item in a planning poker session. */
+export interface PokerItem {
+  taskId: ObjectId;
+  /** pending → voting → revealed → estimated (or skipped). Only one item is voting or revealed at a time. */
+  state: 'pending' | 'voting' | 'revealed' | 'estimated' | 'skipped';
+  /** Starts at 1; "Vote again" clears the votes and adds one. */
+  round: number;
+  /** Card values as strings: "1", "2", "3", "5", "8", "13", "21", "?" or "coffee". */
+  votes: { personId: PersonId; value: string }[];
+  /** The story points accepted for the ticket. */
+  finalPoints: number | null;
+  /** When the current round of voting opened; voting closes POKER_VOTE_SECONDS later. */
+  votingStartedAt?: Date | null;
+}
+
+/** A planning poker session: a facilitator, invited voters and a list of tickets to estimate. */
+export interface PokerSessionDoc {
+  _id: ObjectId;
+  projectId: ObjectId;
+  name: string;
+  /** The Scrum Master or Manager who runs it (and votes too). */
+  facilitatorId: PersonId;
+  /** Who may vote, the facilitator included. */
+  participantIds: PersonId[];
+  items: PokerItem[];
+  /** Index into items of the one on the table. */
+  currentIndex: number;
+  state: 'active' | 'ended';
+  /** Incremented on every change: open session pages compare it to know when to reload. */
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+  endedAt: Date | null;
 }

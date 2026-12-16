@@ -132,6 +132,16 @@ export function WorkItemForm({
             </select>
           )}
         </Field>
+        <Field
+          id="dueDate"
+          label="Due date"
+          hint="Optional. The assignee is reminded the day before."
+          error={errors.dueDate}
+        >
+          {(aria) => (
+            <input {...aria} type="date" name="dueDate" defaultValue={values.dueDate} className={inputClass} />
+          )}
+        </Field>
       </div>
       {!isEpic && (
         <div className="grid gap-5 sm:grid-cols-2">

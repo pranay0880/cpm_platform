@@ -12,4 +12,8 @@ export const COLLECTIONS = {
   sprints: 'sprints',
   // New audit log; the earlier build's 'activityLogs' collection is left untouched.
   activity: 'activity',
+  // In-app notifications, one per recipient per event (src/lib/services/notifications.ts).
+  notifications: 'notifications',
+  // Planning poker sessions: items to estimate, votes and results.
+  pokerSessions: 'poker_sessions',
 } as const;

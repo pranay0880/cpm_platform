@@ -2,6 +2,9 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { Panel } from '@/components/dashboard/panel';
 import { AssignedToMe } from '@/components/dashboard/assigned-to-me';
+import { MyProgress } from '@/components/dashboard/my-progress';
+import { ScrumMasterPanels } from '@/components/dashboard/scrum-master';
+import { ManagerPanels } from '@/components/dashboard/manager';
 
 export const metadata: Metadata = {
   title: 'Dashboard',
@@ -23,9 +26,8 @@ export default function DashboardPage({ searchParams }: PageProps<'/'>) {
           <div className="space-y-2 px-4 py-5 text-sm text-zinc-800">
             <p className="font-medium text-zinc-900">Welcome to AAPMOR Project Hub</p>
             <p>
-              Every project is visible to everyone. You can update the tasks assigned to you, and
-              anyone can move a task between the backlog and a sprint. Your role decides what else
-              you can change.
+              Every project is visible to everyone. You can update the tasks assigned to you, and anyone can move a task
+              between the backlog and a sprint. Your role decides what else you can change.
             </p>
           </div>
         </Panel>
@@ -35,6 +37,18 @@ export default function DashboardPage({ searchParams }: PageProps<'/'>) {
             <AssignedToMe page={page} />
           </Suspense>
         </Panel>
+
+        <Suspense fallback={null}>
+          <ScrumMasterPanels />
+        </Suspense>
+
+        <Suspense fallback={null}>
+          <ManagerPanels />
+        </Suspense>
+
+        <Suspense fallback={<p className="text-sm text-zinc-600">Loading your progress…</p>}>
+          <MyProgress />
+        </Suspense>
       </div>
     </main>
   );

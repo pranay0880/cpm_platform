@@ -1,0 +1,8 @@
+# Files never uploaded by `vercel deploy` from a local machine (Git deploys only see committed files anyway).
+.env*
+!.env.example
+.next
+node_modules
+.seed-credentials.local
+*.local
+coverage

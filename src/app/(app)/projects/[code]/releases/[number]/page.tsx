@@ -27,7 +27,7 @@ const VIEW_LABELS: Record<ReleaseView, string> = {
 export default function ReleasePage({ params, searchParams }: Props) {
   const view = searchParams.then((query): ReleaseView => RELEASE_VIEWS.find((value) => value === query.view) ?? 'all');
   return (
-    <main className="w-full flex-1 bg-white px-6 py-6">
+    <main className="card mx-4 mb-6 flex-1 px-6 py-6 sm:mx-6 sm:px-8">
       <Suspense fallback={<p className="text-sm text-zinc-600">Loading release…</p>}>
         <ReleaseContent params={params} view={view} />
       </Suspense>

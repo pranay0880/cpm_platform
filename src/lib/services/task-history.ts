@@ -19,7 +19,7 @@ export interface HistoryEntry {
   to?: string;
 }
 
-const FIELD_LABELS: Record<string, string> = {
+export const FIELD_LABELS: Record<string, string> = {
   title: 'Summary',
   type: 'Type',
   priority: 'Priority',
@@ -29,6 +29,7 @@ const FIELD_LABELS: Record<string, string> = {
   labels: 'Labels',
   description: 'Description',
   acceptanceCriteria: 'Acceptance criteria',
+  dueDate: 'Due date',
 };
 /** Long text: say it changed, but don't print both versions. */
 const LONG_TEXT_FIELDS = new Set(['description', 'acceptanceCriteria']);

@@ -62,7 +62,22 @@ export function AttachmentUpload({ action }: { action: Action }) {
   );
 }
 
-/** Small "Remove" button for one attachment, with a confirm step. */
+function TrashIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.7 6.5v4.5M9.3 6.5v4.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** Trash-can button for one attachment; confirms in an in-app dialog before removing. */
 export function AttachmentRemove({
   action,
   name,
@@ -71,29 +86,65 @@ export function AttachmentRemove({
   name: string;
 }) {
   const [state, formAction, pending] = useActionState(action, undefined);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const bodyId = `${titleId}-body`;
+
   return (
-    <form
-      action={formAction}
-      onSubmit={(event) => {
-        if (!window.confirm(`Remove “${name}”? This can’t be undone.`)) {
-          event.preventDefault();
-        }
-      }}
-      className="shrink-0"
-    >
+    <>
       <button
-        type="submit"
-        disabled={pending}
+        type="button"
+        onClick={() => dialog.current?.showModal()}
         aria-label={`Remove ${name}`}
-        className="rounded px-1.5 py-0.5 text-xs text-zinc-700 hover:bg-red-50 hover:text-red-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 disabled:opacity-60"
+        aria-haspopup="dialog"
+        title="Remove"
+        className="flex size-7 shrink-0 items-center justify-center rounded text-zinc-500 hover:bg-red-50 hover:text-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
       >
-        {pending ? 'Removing…' : 'Remove'}
+        <TrashIcon />
       </button>
-      {state?.error && (
-        <span role="alert" className="ml-2 text-xs text-red-800">
-          {state.error}
-        </span>
-      )}
-    </form>
+      <dialog
+        ref={dialog}
+        aria-labelledby={titleId}
+        aria-describedby={bodyId}
+        className="m-auto w-full max-w-sm rounded-2xl p-0 shadow-pop backdrop:bg-zinc-900/40"
+      >
+        <form action={formAction} className="flex gap-4 px-6 py-5">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-700">
+            <TrashIcon size={20} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 id={titleId} className="text-base font-semibold text-zinc-900">
+              Remove attachment?
+            </h2>
+            <p id={bodyId} className="mt-1 text-sm text-zinc-700">
+              <span className="font-medium break-all text-zinc-900">{name}</span> will be deleted from this ticket. This
+              can’t be undone.
+            </p>
+            {state?.error && (
+              <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+                {state.error}
+              </p>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => dialog.current?.close()}
+                className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-800 hover:bg-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={pending}
+                className="rounded-lg bg-red-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
+              >
+                {pending ? 'Removing…' : 'Remove'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </dialog>
+    </>
   );
 }

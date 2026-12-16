@@ -28,8 +28,8 @@ export default function LoginPage(props: PageProps<'/login'>) {
     );
   }
   return (
-    <main className="flex flex-1 items-center justify-center bg-zinc-100 px-4 py-12">
-      <div className="w-full max-w-sm rounded-lg border border-zinc-200 bg-white p-8 shadow-sm">
+    <main className="flex flex-1 items-center justify-center px-4 py-12">
+      <div className="card w-full max-w-sm p-8">
         <p className="text-sm font-semibold uppercase tracking-wide text-brand-800">AAPMOR</p>
         <h1 className="mt-1 text-2xl font-semibold text-zinc-900">Sign in to Project Hub</h1>
         <p className="mt-2 text-sm text-zinc-600">Enter your AAPMOR work email.</p>

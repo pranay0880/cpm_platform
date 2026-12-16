@@ -114,6 +114,8 @@ export interface TaskDetail {
   priority: TaskPriority;
   status: ProjectStatus;
   storyPoints: number | null;
+  /** Midnight UTC of the due day (lib/tasks/due-date.ts), or null. */
+  dueDate: Date | null;
   labels: string[];
   /** Name of the sprint the task is in, or null for the backlog. */
   sprintName: string | null;
@@ -197,6 +199,7 @@ export async function getTaskDetail(taskCode: string): Promise<TaskDetail | null
     priority: task.priority,
     status: statusOf(task.statusId) ?? sortedStatuses[0],
     storyPoints: task.storyPoints,
+    dueDate: task.dueDate ?? null,
     labels: task.labels,
     sprintName: task.sprintId
       ? ((

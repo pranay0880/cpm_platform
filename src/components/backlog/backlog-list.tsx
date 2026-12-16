@@ -1,5 +1,6 @@
 'use client';
 
+import { DropdownDetails } from '@/components/ui/dropdown-details';
 import { useState, useTransition, type ReactNode } from 'react';
 import Link from 'next/link';
 import { moveTaskToSprint } from '@/app/(app)/projects/[code]/backlog/actions';
@@ -29,6 +30,8 @@ export interface BacklogListSection {
   meta: string;
   goal: string;
   points: number;
+  /** Sprint buttons (Start / Complete), rendered on the server. */
+  actions?: ReactNode;
   rows: BacklogListRow[];
 }
 
@@ -85,6 +88,7 @@ export function BacklogList({
               <span className="ml-auto text-xs text-zinc-700">
                 <span className="font-semibold">{section.points}</span> story points
               </span>
+              {section.actions}
               {section.goal && <p className="w-full text-xs text-zinc-700">Goal: {section.goal}</p>}
             </header>
             <ul
@@ -192,7 +196,7 @@ export function BacklogList({
 /** Keyboard/pointer alternative to dragging (WCAG 2.5.7). */
 function MoveMenu({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <details className="relative">
+    <DropdownDetails className="relative">
       <summary
         aria-label={label}
         title="Move to…"
@@ -200,10 +204,10 @@ function MoveMenu({ label, children }: { label: string; children: ReactNode }) {
       >
         <span aria-hidden="true">⋯</span>
       </summary>
-      <div className="absolute right-0 z-10 mt-1 w-52 rounded border border-zinc-200 bg-white py-1 shadow-lg">
+      <div className="absolute right-0 z-10 mt-1 w-52 rounded-2xl border border-zinc-200/80 bg-white py-1 shadow-pop">
         <p className="px-3 py-1 text-xs font-semibold uppercase tracking-wide text-zinc-600">Move to</p>
         <ul>{children}</ul>
       </div>
-    </details>
+    </DropdownDetails>
   );
 }

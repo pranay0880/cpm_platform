@@ -4,19 +4,29 @@ import { refresh } from 'next/cache';
 import { ObjectId } from 'mongodb';
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth/dal';
-import { canCommentOnTask, canEditTask } from '@/lib/auth/permissions';
+import {
+  canAssignTask,
+  canCommentOnTask,
+  canEditTask,
+  canMoveToDone,
+  DONE_LOCKED_MESSAGE,
+} from '@/lib/auth/permissions';
 import { getDb } from '@/lib/db/mongo';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, CommentDoc, ProjectDoc, TaskDoc } from '@/lib/db/types';
 import { isActiveAppUser } from '@/lib/authx/directory';
 import { buildTaskKey } from '@/lib/tasks/task-key';
 import { EDIT_VALUE, EDITABLE_FIELDS, type EditableField } from '@/lib/tasks/editable';
+import { commentExcerpt, mentionedIds } from '@/lib/mentions';
+import { audienceOf, notify, notifyAssignment, notifyStatusChange, watchTask } from '@/lib/services/notifications';
 
 export interface ActionState {
   error?: string;
 }
 
 const MAX_COMMENT_LENGTH = 5000;
+/** Characters of a comment stored in its notification; the display clamps it to 3 lines. */
+const EXCERPT_LENGTH = 300;
 const GENERIC_ERROR = 'Something went wrong. Please try again.';
 
 async function loadTask(taskCode: string) {
@@ -46,8 +56,12 @@ export async function changeTaskStatus(
       return { error: 'You can only change the status of tasks assigned to you.' };
     }
     const project = await db.collection<ProjectDoc>(COLLECTIONS.projects).findOne({ _id: task.projectId });
-    if (!project?.statuses.some((status) => status.id === statusId.data)) {
+    const target = project?.statuses.find((status) => status.id === statusId.data);
+    if (!project || !target) {
       return { error: 'That status is not part of this project’s workflow.' };
+    }
+    if (target.category === 'done' && !canMoveToDone(user, task)) {
+      return { error: DONE_LOCKED_MESSAGE };
     }
     if (task.statusId === statusId.data) {
       return {};
@@ -67,6 +81,7 @@ export async function changeTaskStatus(
       after: { statusId: statusId.data },
       at: now,
     });
+    await notifyStatusChange({ actorId: user.id, task, project, statusId: statusId.data });
   } catch (cause) {
     console.error('changeTaskStatus failed', cause);
     return { error: GENERIC_ERROR };
@@ -114,6 +129,28 @@ export async function addComment(
       after: { commentId: inserted.insertedId },
       at: now,
     });
+
+    // People @mentioned get "mentioned you"; everyone else following the ticket gets "commented on".
+    const mentioned = mentionedIds(body.data);
+    const excerpt = commentExcerpt(body.data, EXCERPT_LENGTH);
+    await notify({
+      type: 'mention',
+      actorId: authorId,
+      recipients: mentioned,
+      projectId: task.projectId,
+      task,
+      excerpt,
+    });
+    await notify({
+      type: 'commented',
+      actorId: authorId,
+      recipients: [...audienceOf(task)].filter((id) => !mentioned.includes(id)),
+      projectId: task.projectId,
+      task,
+      excerpt,
+    });
+    // Commenting on a ticket means you follow it from now on.
+    await watchTask(task._id, [authorId]);
   } catch (cause) {
     console.error('addComment failed', cause);
     return { error: GENERIC_ERROR };
@@ -144,7 +181,10 @@ export async function updateTaskField(
     if (!task) {
       return { error: 'This task no longer exists.' };
     }
-    if (!canEditTask(user, { assigneeId: task.assigneeId ?? null })) {
+    // Anyone may set the assignee (to themselves or others); every other field needs edit rights.
+    const allowed =
+      field === 'assigneeId' ? canAssignTask() : canEditTask(user, { assigneeId: task.assigneeId ?? null });
+    if (!allowed) {
       return { error: 'Only the assignee or a Scrum Master/Manager can edit this task.' };
     }
     const isWorkItem = task.type !== 'epic' && task.type !== 'subtask';
@@ -192,6 +232,14 @@ export async function updateTaskField(
       after: { [field]: parsed.data },
       at: now,
     });
+    if (field === 'assigneeId') {
+      await notifyAssignment({
+        actorId: user.id,
+        task,
+        from: task.assigneeId ?? null,
+        to: (parsed.data as string | null) ?? null,
+      });
+    }
   } catch (cause) {
     console.error('updateTaskField failed', cause);
     return { error: GENERIC_ERROR };
@@ -262,6 +310,7 @@ export async function addSubtask(
       statusId: firstStatus?.id ?? 'todo',
       assigneeId: parent.assigneeId,
       reporterId: creatorId,
+      watcherIds: [...new Set([creatorId, parent.assigneeId].filter((id): id is string => Boolean(id)))],
       priority: parent.priority,
       dueDate: null,
       releaseId: parent.releaseId ?? null,
@@ -281,6 +330,13 @@ export async function addSubtask(
       before: null,
       after: { taskCode, parent: parent.taskCode },
       at: now,
+    });
+    // The sub-task takes the parent's assignee: tell them, unless they added it themselves.
+    await notifyAssignment({
+      actorId: creatorId,
+      task: { _id: inserted.insertedId, taskCode, title: title.data, projectId: project._id },
+      from: null,
+      to: parent.assigneeId ?? null,
     });
   } catch (cause) {
     console.error('addSubtask failed', cause);

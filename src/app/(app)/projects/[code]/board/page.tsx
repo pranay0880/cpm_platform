@@ -8,8 +8,22 @@ import { getBoard, parseBoardFilters, UNASSIGNED, type BoardFilters } from '@/li
 import { TASK_TYPE_LABELS, TASK_TYPES } from '@/lib/tasks/constants';
 import { BoardDndProvider, DraggableCard, DropColumn } from '@/components/board/board-dnd';
 import { BoardCardBody, PRIORITY_ACCENT } from '@/components/board/board-card-body';
-import { canEditTask } from '@/lib/auth/permissions';
+import { canEditTask, canMoveToDone } from '@/lib/auth/permissions';
 import { SprintSwitcher } from '@/components/board/sprint-switcher';
+import { TaskSidePanel } from '@/components/board/task-side-panel';
+import { TaskDetail } from '@/components/tasks/task-detail';
+import { LiveRefresh } from '@/components/projects/live-refresh';
+import { getProjectVersion } from '@/lib/services/project-version';
+import { io } from 'next/cache';
+import { sprintTimeLeft, type SprintTimeLeft } from '@/lib/sprints/time-left';
+
+const APP_TIME_ZONE = process.env.APP_TIME_ZONE ?? 'Asia/Kolkata';
+const TIME_LEFT_TONE: Record<SprintTimeLeft['tone'], string> = {
+  neutral: 'bg-zinc-100 text-zinc-800',
+  soon: 'bg-amber-100 text-amber-900',
+  overdue: 'bg-red-100 text-red-800',
+  done: 'bg-green-100 text-green-800',
+};
 
 export async function generateMetadata({ params }: PageProps<'/projects/[code]/board'>): Promise<Metadata> {
   return { title: `${(await params).code} board` };
@@ -17,11 +31,37 @@ export async function generateMetadata({ params }: PageProps<'/projects/[code]/b
 
 export default function BoardPage({ params, searchParams }: PageProps<'/projects/[code]/board'>) {
   return (
-    <main className="w-full flex-1 bg-white px-6 py-5">
+    <main className="card mx-4 mb-6 flex-1 px-6 py-5 sm:mx-6 sm:px-8">
       <Suspense fallback={<p className="text-sm text-zinc-600">Loading board…</p>}>
         <BoardView code={params.then((value) => value.code)} searchParams={searchParams} />
       </Suspense>
+      <Suspense fallback={null}>
+        <BoardTaskPanel searchParams={searchParams} />
+      </Suspense>
     </main>
+  );
+}
+
+const TASK_CODE = /^P\d+-\d{4,}$/i;
+
+/** The ticket chosen on the board (?task=P1-0004), in a side panel. Streams separately from the board. */
+async function BoardTaskPanel({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const value = (await searchParams).task;
+  const taskCode = (Array.isArray(value) ? value[0] : value)?.toUpperCase();
+  if (!taskCode || !TASK_CODE.test(taskCode)) {
+    return null;
+  }
+  return (
+    <TaskSidePanel taskCode={taskCode}>
+      {/* Keyed so switching tickets shows the loading line instead of the previous ticket. */}
+      <Suspense key={taskCode} fallback={<p className="text-sm text-zinc-600">Loading {taskCode}…</p>}>
+        <TaskDetail code={Promise.resolve(taskCode)} variant="panel" />
+      </Suspense>
+    </TaskSidePanel>
   );
 }
 
@@ -77,7 +117,10 @@ async function BoardView({
   const user = await requireUser();
   const projectCode = decodeURIComponent(await code);
   const filters = parseBoardFilters(await searchParams);
-  const board = await getBoard(projectCode, filters, user.id);
+  const [board, version] = await Promise.all([getBoard(projectCode, filters, user.id), getProjectVersion(projectCode)]);
+  // Days left is measured from now, so it is worked out per request.
+  await io();
+  const timeLeft = board?.sprint ? sprintTimeLeft(board.sprint, new Date(), APP_TIME_ZONE) : null;
   if (!board) {
     notFound();
   }
@@ -94,10 +137,18 @@ async function BoardView({
       collapsed: next.join(',') || null,
     });
   };
+  // Cards open in the side panel: same board URL plus ?task=.
+  const params = await searchParams;
+  const openTask = typeof params.task === 'string' ? params.task.toUpperCase() : null;
+  const taskHref = (taskCode: string) => {
+    const base = filterHref(projectCode, filters, {});
+    return `${base}${base.includes('?') ? '&' : '?'}task=${taskCode}`;
+  };
   const anyFilter = Boolean(filters.assignee || filters.type || filters.mine || filters.recent);
 
   return (
     <>
+      <LiveRefresh projectCode={projectCode} version={version} />
       <p className="text-sm text-zinc-700">
         <Link href={`/projects/${projectCode}`} className="text-brand-800 hover:underline">
           {board.project.name}
@@ -107,6 +158,19 @@ async function BoardView({
         <h1 className="text-2xl font-semibold text-zinc-900">
           {board.sprint?.name ?? board.release?.name ?? 'Board: all tasks'}
         </h1>
+        {timeLeft && (
+          <span
+            title={timeLeft.title}
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${TIME_LEFT_TONE[timeLeft.tone]}`}
+          >
+            <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M8 4.8V8l2.2 1.4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+            {timeLeft.label}
+            <span className="sr-only">, {timeLeft.title}</span>
+          </span>
+        )}
         {board.sprints.length > 0 && (
           <SprintSwitcher
             currentId={board.sprint?.id ?? null}
@@ -272,6 +336,7 @@ async function BoardView({
                             statusId={column.id}
                             statusName={column.name}
                             label={`${column.name}, ${lane.name}`}
+                            isDone={column.category === 'done'}
                           >
                             {cards.map((card) => (
                               <DraggableCard
@@ -279,9 +344,14 @@ async function BoardView({
                                 taskCode={card.taskCode}
                                 statusId={column.id}
                                 canMove={laneEditable}
+                                canDone={canMoveToDone(user, card)}
                                 accentClass={PRIORITY_ACCENT[card.priority]}
                               >
-                                <BoardCardBody card={card} />
+                                <BoardCardBody
+                                  card={card}
+                                  href={taskHref(card.taskCode)}
+                                  selected={card.taskCode === openTask}
+                                />
                               </DraggableCard>
                             ))}
                           </DropColumn>

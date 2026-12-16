@@ -2,12 +2,19 @@
 
 import { createContext, useContext, useState, useTransition, type ReactNode } from 'react';
 import { changeTaskStatus } from '@/app/(app)/tasks/[code]/actions';
+import { DONE_LOCKED_MESSAGE } from '@/lib/auth/permissions';
 
 const DRAG_TYPE = 'application/x-pmp-task';
 
+/** The card being dragged, and whether it may be dropped in a Done column. */
+interface Dragging {
+  taskCode: string;
+  canDone: boolean;
+}
+
 interface DndState {
-  dragging: string | null;
-  setDragging: (taskCode: string | null) => void;
+  dragging: Dragging | null;
+  setDragging: (dragging: Dragging | null) => void;
   move: (taskCode: string, statusId: string, statusName: string) => void;
 }
 
@@ -23,7 +30,7 @@ function useDnd(): DndState {
 
 /** Holds the card being dragged and runs the status change; announces the result. */
 export function BoardDndProvider({ children }: { children: ReactNode }) {
-  const [dragging, setDragging] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<Dragging | null>(null);
   const [message, setMessage] = useState('');
   const [, startTransition] = useTransition();
 
@@ -47,26 +54,32 @@ export function BoardDndProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** A lane cell that accepts dropped cards and moves them to its status. */
+/**
+ * A lane cell that accepts dropped cards and moves them to its status. A Done column refuses cards
+ * the user may not close (see canMoveToDone); the server checks again either way.
+ */
 export function DropColumn({
   statusId,
   statusName,
   label,
+  isDone = false,
   children,
 }: {
   statusId: string;
   statusName: string;
   label: string;
+  isDone?: boolean;
   children: ReactNode;
 }) {
   const { dragging, setDragging, move } = useDnd();
   const [over, setOver] = useState(false);
+  const refuses = isDone && dragging !== null && !dragging.canDone;
 
   return (
     <ul
       aria-label={label}
       onDragOver={(event) => {
-        if (event.dataTransfer.types.includes(DRAG_TYPE)) {
+        if (event.dataTransfer.types.includes(DRAG_TYPE) && !refuses) {
           event.preventDefault();
           event.dataTransfer.dropEffect = 'move';
           setOver(true);
@@ -79,14 +92,24 @@ export function DropColumn({
         setDragging(null);
         const taskCode = event.dataTransfer.getData(DRAG_TYPE);
         const fromStatus = event.dataTransfer.getData('text/x-pmp-status');
-        if (taskCode && fromStatus !== statusId) {
+        if (taskCode && fromStatus !== statusId && !refuses) {
           move(taskCode, statusId, statusName);
         }
       }}
+      title={refuses ? DONE_LOCKED_MESSAGE : undefined}
       className={`min-h-16 space-y-2 rounded p-2 transition-colors ${
-        over ? 'bg-brand-100 ring-2 ring-brand-600' : dragging ? 'bg-brand-50' : 'bg-zinc-50'
+        refuses
+          ? 'cursor-not-allowed bg-zinc-100 opacity-60'
+          : over
+            ? 'bg-brand-100 ring-2 ring-brand-600'
+            : dragging
+              ? 'bg-brand-50'
+              : 'bg-zinc-50'
       }`}
     >
+      {refuses && (
+        <li className="text-center text-xs font-medium text-zinc-600">Manager or Scrum Master closes this</li>
+      )}
       {children}
     </ul>
   );
@@ -97,12 +120,15 @@ export function DraggableCard({
   taskCode,
   statusId,
   canMove,
+  canDone,
   accentClass = 'border-l-zinc-300',
   children,
 }: {
   taskCode: string;
   statusId: string;
   canMove: boolean;
+  /** May be dropped in a Done column (canMoveToDone). */
+  canDone: boolean;
   /** Tailwind border-l colour class for the card's left edge. */
   accentClass?: string;
   children: ReactNode;
@@ -115,12 +141,12 @@ export function DraggableCard({
         event.dataTransfer.setData(DRAG_TYPE, taskCode);
         event.dataTransfer.setData('text/x-pmp-status', statusId);
         event.dataTransfer.effectAllowed = 'move';
-        setDragging(taskCode);
+        setDragging({ taskCode, canDone });
       }}
       onDragEnd={() => setDragging(null)}
       className={`rounded border border-l-4 border-zinc-200 ${accentClass} bg-white p-2.5 shadow-sm ${
         canMove ? 'cursor-grab active:cursor-grabbing' : ''
-      } ${dragging === taskCode ? 'opacity-50' : ''}`}
+      } ${dragging?.taskCode === taskCode ? 'opacity-50' : ''}`}
     >
       {children}
     </li>

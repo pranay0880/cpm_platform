@@ -1,3 +1,4 @@
+import { PERSON_ID_PATTERN } from '@/lib/people/person-id';
 import { Readable } from 'node:stream';
 import { GridFSBucket } from 'mongodb';
 import { getSessionUser } from '@/lib/auth/session';
@@ -9,7 +10,7 @@ export async function GET(_request: Request, { params }: RouteContext<'/avatars/
     return new Response('Sign in to view this image.', { status: 401 });
   }
   const { userId } = await params;
-  if (!/^[w-]{1,40}$/.test(userId)) {
+  if (!PERSON_ID_PATTERN.test(userId)) {
     return new Response('Not found', { status: 404 });
   }
   const bucket = new GridFSBucket(await getDb(), { bucketName: 'avatars' });

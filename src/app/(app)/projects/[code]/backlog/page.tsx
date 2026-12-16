@@ -8,6 +8,8 @@ import { getProjectBacklog } from '@/lib/services/backlog';
 import { ProjectTabs } from '@/components/projects/project-tabs';
 import { BacklogList } from '@/components/backlog/backlog-list';
 import { toListSections } from '@/components/backlog/to-list-sections';
+import { LiveRefresh } from '@/components/projects/live-refresh';
+import { getProjectVersion } from '@/lib/services/project-version';
 
 type Props = PageProps<'/projects/[code]/backlog'>;
 
@@ -17,7 +19,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default function BacklogPage({ params }: Props) {
   return (
-    <main className="w-full flex-1 bg-white px-6 py-6">
+    <main className="card mx-4 mb-6 flex-1 px-6 py-6 sm:mx-6 sm:px-8">
       <Suspense fallback={<p className="text-sm text-zinc-600">Loading backlog…</p>}>
         <BacklogView code={params.then((value) => value.code)} />
       </Suspense>
@@ -28,13 +30,14 @@ export default function BacklogPage({ params }: Props) {
 async function BacklogView({ code }: { code: Promise<string> }) {
   const user = await requireUser();
   const projectCode = decodeURIComponent(await code);
-  const data = await getProjectBacklog(projectCode);
+  const [data, version] = await Promise.all([getProjectBacklog(projectCode), getProjectVersion(projectCode)]);
   if (!data) {
     notFound();
   }
 
   return (
     <>
+      <LiveRefresh projectCode={projectCode} version={version} />
       <p className="text-sm text-zinc-700">{data.project.name}</p>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold text-zinc-900">Backlog</h1>
@@ -53,7 +56,7 @@ async function BacklogView({ code }: { code: Promise<string> }) {
         <span className="sr-only">Move</span> menu on a row. Sub-tasks move with their parent.
       </p>
       <div className="mt-2">
-        <BacklogList idPrefix={projectCode} sections={toListSections(data)} />
+        <BacklogList idPrefix={projectCode} sections={toListSections(data, canManageReleases(user))} />
       </div>
     </>
   );

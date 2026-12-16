@@ -1,3 +1,4 @@
+import { PERSON_ID_PATTERN } from '@/lib/people/person-id';
 import 'server-only';
 import { ObjectId, type Filter } from 'mongodb';
 import { getDb } from '@/lib/db/mongo';
@@ -51,7 +52,14 @@ export interface BoardLane {
 export interface Board {
   project: { name: string; projectCode: string };
   /** Set when the board is filtered to one sprint. */
-  sprint: { id: string; name: string; goal: string } | null;
+  sprint: {
+    id: string;
+    name: string;
+    goal: string;
+    state: SprintDoc['state'];
+    startDate: Date | null;
+    endDate: Date | null;
+  } | null;
   /** The project's sprints that are not closed, active first (for the sprint switcher). */
   sprints: { id: string; name: string; state: SprintDoc['state'] }[];
   /** Set when the board is filtered to one release. */
@@ -69,7 +77,7 @@ export function parseBoardFilters(params: Record<string, string | string[] | und
   const sprint = first(params.sprint);
   const release = first(params.release);
   return {
-    assignee: assignee === UNASSIGNED || (assignee && /^[w-]{1,40}$/.test(assignee)) ? assignee : null,
+    assignee: assignee === UNASSIGNED || (assignee && PERSON_ID_PATTERN.test(assignee)) ? assignee : null,
     type: TASK_TYPES.find((value) => value === type) ?? null,
     mine: first(params.mine) === '1',
     recent: first(params.recent) === '1',
@@ -210,7 +218,16 @@ export async function getBoard(projectCode: string, filters: BoardFilters, userI
 
   return {
     project: { name: project.name, projectCode: project.projectCode },
-    sprint: sprint ? { id: sprint._id.toHexString(), name: sprint.name, goal: sprint.goal } : null,
+    sprint: sprint
+      ? {
+          id: sprint._id.toHexString(),
+          name: sprint.name,
+          goal: sprint.goal,
+          state: sprint.state,
+          startDate: sprint.startDate,
+          endDate: sprint.endDate,
+        }
+      : null,
     sprints: sprintOptions,
     release: release
       ? {

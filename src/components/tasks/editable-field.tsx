@@ -6,6 +6,7 @@ import type { ActionState } from '@/app/(app)/tasks/[code]/actions';
 type Control =
   | { kind: 'text'; maxLength?: number }
   | { kind: 'number' }
+  | { kind: 'date' }
   | { kind: 'textarea'; rows?: number }
   | { kind: 'select'; options: { value: string; label: string }[] };
 
@@ -118,6 +119,8 @@ export function EditableField({
             </option>
           ))}
         </select>
+      ) : control.kind === 'date' ? (
+        <input {...shared} type="date" className={`${controlClass} max-w-48`} />
       ) : control.kind === 'number' ? (
         <input {...shared} inputMode="numeric" pattern="[0-9]*" maxLength={3} className={`${controlClass} max-w-32`} />
       ) : (

@@ -1,6 +1,8 @@
+import { PERSON_ID_PATTERN } from '@/lib/people/person-id';
 import { ObjectId } from 'mongodb';
 import { z } from 'zod';
 import { TASK_PRIORITIES } from '@/lib/tasks/constants';
+import { dueDateValue } from '@/lib/tasks/due-date';
 
 /** Task fields that can be edited from the task page, one at a time. */
 export const EDITABLE_FIELDS = [
@@ -13,6 +15,7 @@ export const EDITABLE_FIELDS = [
   'labels',
   'description',
   'acceptanceCriteria',
+  'dueDate',
 ] as const;
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
 
@@ -34,7 +37,7 @@ const optionalPersonId = (message: string) =>
   z
     .string()
     .trim()
-    .refine((value) => value === '' || /^[w-]{1,40}$/.test(value), message)
+    .refine((value) => value === '' || PERSON_ID_PATTERN.test(value), message)
     .transform((value) => value || null);
 
 /** Validates the `value` sent for each field and converts it to what is stored. */
@@ -66,4 +69,5 @@ export const EDIT_VALUE = {
     .refine((labels) => labels.every((label) => label.length <= 30), 'Keep each label to 30 characters.'),
   description: z.string().trim().max(MAX_TEXT_LENGTH, `Use at most ${MAX_TEXT_LENGTH} characters.`),
   acceptanceCriteria: z.string().trim().max(MAX_TEXT_LENGTH, `Use at most ${MAX_TEXT_LENGTH} characters.`),
+  dueDate: dueDateValue,
 } satisfies Record<EditableField, z.ZodType>;

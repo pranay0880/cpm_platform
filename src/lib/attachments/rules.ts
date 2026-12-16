@@ -1,6 +1,6 @@
 /** Upload rules for ticket attachments, shared by the form (hints) and the server (enforcement). */
-export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-export const MAX_ATTACHMENTS_PER_TASK = 50;
+export const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
+export const MAX_ATTACHMENTS_PER_TASK = 10;
 
 /**
  * Allowed types by extension → MIME type. SVG and HTML are left out on purpose: they can run script

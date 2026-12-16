@@ -69,7 +69,7 @@ export function UserTag({ person }: { person: UserTagPerson | null }) {
           id={cardId}
           role="dialog"
           aria-label={`${person.name} profile`}
-          className="absolute left-0 top-full z-30 mt-1 block w-72 rounded-md border border-zinc-200 bg-white shadow-lg"
+          className="absolute left-0 top-full z-30 mt-1 block w-72 rounded-2xl border border-zinc-200/80 bg-white  shadow-pop"
         >
           <span className="flex items-start gap-3 p-4">
             <Avatar userId={person.id} name={person.name} avatar={person.avatar} size="lg" />

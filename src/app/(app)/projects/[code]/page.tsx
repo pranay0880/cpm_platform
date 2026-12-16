@@ -20,7 +20,7 @@ export default function ProjectReleasesPage({ params, searchParams }: PageProps<
     (query): ReleaseFilter | null => RELEASE_FILTERS.find((value) => value === query.status) ?? null,
   );
   return (
-    <main className="w-full flex-1 bg-white px-6 py-6">
+    <main className="card mx-4 mb-6 flex-1 px-6 py-6 sm:mx-6 sm:px-8">
       <Suspense fallback={<p className="text-sm text-zinc-600">Loading releases…</p>}>
         <ReleasesView code={params.then((value) => value.code)} filter={filter} />
       </Suspense>

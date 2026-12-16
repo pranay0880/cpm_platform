@@ -1,5 +1,6 @@
 'use server';
 
+import { PERSON_ID_PATTERN } from '@/lib/people/person-id';
 import { redirect } from 'next/navigation';
 import { MongoServerError, ObjectId } from 'mongodb';
 import { z } from 'zod';
@@ -9,10 +10,12 @@ import { getDb } from '@/lib/db/mongo';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, ProjectDoc, ReleaseDoc, TaskDoc } from '@/lib/db/types';
 import { isActiveAppUser } from '@/lib/authx/directory';
+import { notifyAssignment } from '@/lib/services/notifications';
 import { PROJECT_TEMPLATES, TASK_PRIORITIES } from '@/lib/tasks/constants';
 import { buildTaskKey } from '@/lib/tasks/task-key';
 import { DEFAULT_STATUSES, PROJECT_CODE_PATTERN, PROJECT_NUMBER_COUNTER_ID } from '@/lib/projects/defaults';
 import { CREATABLE_TYPES } from '@/lib/tasks/creatable';
+import { dueDateValue } from '@/lib/tasks/due-date';
 
 export interface CreateState {
   error?: string;
@@ -136,7 +139,7 @@ const workItemInput = z.object({
     z
       .string()
       .trim()
-      .refine((value) => value === '' || /^[w-]{1,40}$/.test(value), 'Choose a person from the list.')
+      .refine((value) => value === '' || PERSON_ID_PATTERN.test(value), 'Choose a person from the list.')
       .transform((value) => value || null),
   ),
   epicId: optionalObjectId,
@@ -151,6 +154,7 @@ const workItemInput = z.object({
       )
       .transform((value) => (value === '' ? null : Number(value))),
   ),
+  dueDate: z.preprocess(emptyIfMissing, dueDateValue),
   /** Release number in the chosen project (from the release page's Create menu); empty for none. */
   releaseNumber: z
     .string()
@@ -235,8 +239,10 @@ export async function createWorkItem(_prev: CreateState | undefined, formData: F
       statusId: firstStatus?.id ?? 'todo',
       assigneeId: input.assigneeId,
       reporterId: creatorId,
+      // The reporter and assignee follow the item from the start.
+      watcherIds: [...new Set([creatorId, input.assigneeId].filter((id): id is string => Boolean(id)))],
       priority: input.priority,
-      dueDate: null,
+      dueDate: input.dueDate,
       // Work items belong to one release; an epic can span several (releaseIds).
       releaseId: isEpic ? null : (release?._id ?? null),
       sprintId: null,
@@ -256,6 +262,12 @@ export async function createWorkItem(_prev: CreateState | undefined, formData: F
       before: null,
       after: { taskCode, type: input.type },
       at: now,
+    });
+    await notifyAssignment({
+      actorId: creatorId,
+      task: { _id: inserted.insertedId, taskCode, title: input.title, projectId: project._id },
+      from: null,
+      to: input.assigneeId ?? null,
     });
   } catch (cause) {
     console.error('createWorkItem failed', cause);

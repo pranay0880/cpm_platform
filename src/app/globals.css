@@ -1,37 +1,64 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f5f4fb;
+  --foreground: #1b1a2e;
 }
 
-/* AAPMOR brand: royal blue. brand-700 is the primary colour (#4169E1, 4.8:1 on white); use 800/900 for hover/active. */
+/*
+ * Theme: soft lavender canvas, white rounded cards, violet accent.
+ * brand-700 is the primary colour (#5b4ce0, 5.6:1 on white); use 800/900 for hover/active text.
+ * Team colours (violet, rose, amber, teal) are used for project dots and progress.
+ */
 @theme {
-  --color-brand-50: #eef2fd;
-  --color-brand-100: #dce4fb;
-  --color-brand-200: #b9c9f6;
-  --color-brand-600: #5a7fe8;
-  --color-brand-700: #4169e1;
-  --color-brand-800: #3457c8;
-  --color-brand-900: #2a46a3;
+  --color-brand-50: #f3f1ff;
+  --color-brand-100: #e8e4ff;
+  --color-brand-200: #d3ccff;
+  --color-brand-600: #7565f2;
+  --color-brand-700: #5b4ce0;
+  --color-brand-800: #4a3bc4;
+  --color-brand-900: #3a2d9e;
+
+  --color-canvas: #f5f4fb;
+
+  --radius-card: 1.25rem;
+  --shadow-card: 0 1px 2px rgb(30 27 75 / 0.04), 0 8px 24px -12px rgb(30 27 75 / 0.12);
+  --shadow-pop: 0 12px 32px -12px rgb(30 27 75 / 0.25);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-jakarta);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+body {
+  background:
+    radial-gradient(1200px 600px at 0% 0%, #ece9ff 0%, transparent 60%),
+    radial-gradient(900px 500px at 100% 100%, #fdeef3 0%, transparent 55%),
+    var(--background);
+  background-attachment: fixed;
+  color: var(--foreground);
+  font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* Shared surface for cards, panels and lists. */
+@utility card {
+  border-radius: var(--radius-card);
+  border: 1px solid rgb(228 226 242);
+  background: #fff;
+  box-shadow: var(--shadow-card);
+}
+
+/* Board ticket side panel slides in from the right (motion-safe only). */
+@keyframes panel-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
 }

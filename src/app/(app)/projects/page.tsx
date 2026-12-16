@@ -28,7 +28,7 @@ async function ProjectList() {
     return <p className="mt-4 text-sm text-zinc-700">No projects yet.</p>;
   }
   return (
-    <table className="mt-5 w-full max-w-3xl overflow-hidden rounded-md border border-zinc-200 bg-white text-sm shadow-sm">
+    <table className="mt-5 w-full max-w-3xl overflow-hidden card text-sm ">
       <caption className="sr-only">All projects</caption>
       <thead>
         <tr className="border-b border-zinc-200 text-left text-xs font-semibold text-zinc-600">

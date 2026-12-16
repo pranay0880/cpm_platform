@@ -19,10 +19,22 @@ interface NavMenuProps {
   /** Highlights the button when the current path matches this regular expression. */
   activePattern: string;
   emptyText: string;
+  /** "primary": filled violet pill (top-bar Create). Default: plain text button. */
+  variant?: 'primary' | 'plain';
+  /** Which edge the dropdown lines up with. */
+  align?: 'left' | 'right';
 }
 
 /** Header dropdown: a button that opens a list of links. Closes on Escape, outside click or navigation. */
-export function NavMenu({ label, items, footer, activePattern, emptyText }: NavMenuProps) {
+export function NavMenu({
+  label,
+  items,
+  footer,
+  activePattern,
+  emptyText,
+  variant = 'plain',
+  align = 'left',
+}: NavMenuProps) {
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -53,7 +65,14 @@ export function NavMenu({ label, items, footer, activePattern, emptyText }: NavM
     };
   }, [open]);
 
-  const itemClass = 'block px-3 py-2 text-sm text-zinc-900 hover:bg-zinc-100 focus:bg-zinc-100 focus:outline-none';
+  const itemClass =
+    'block rounded-lg px-3 py-2 text-sm text-zinc-900 hover:bg-brand-50 focus:bg-brand-50 focus:outline-none';
+  const buttonClass =
+    variant === 'primary'
+      ? 'inline-flex items-center gap-1.5 rounded-xl bg-brand-700 px-4 py-2 text-sm font-semibold text-white shadow-[0_6px_16px_-6px_rgb(91_76_224/0.6)] hover:bg-brand-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-200'
+      : `inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-zinc-800 hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${
+          isCurrent ? 'bg-brand-100 text-brand-900' : ''
+        }`;
 
   return (
     <div ref={wrapperRef} className="relative">
@@ -63,9 +82,7 @@ export function NavMenu({ label, items, footer, activePattern, emptyText }: NavM
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => setOpen((value) => !value)}
-        className={`inline-flex items-center gap-1 rounded px-3 py-2 text-sm font-medium text-white hover:bg-brand-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
-          isCurrent ? 'bg-brand-900' : ''
-        }`}
+        className={buttonClass}
       >
         {label}
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -76,7 +93,7 @@ export function NavMenu({ label, items, footer, activePattern, emptyText }: NavM
       {open && (
         <div
           id={menuId}
-          className="absolute left-0 z-20 mt-1 min-w-64 rounded border border-zinc-200 bg-white py-1 shadow-lg"
+          className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} z-30 mt-2 min-w-64 rounded-2xl border border-zinc-200/80 bg-white p-1.5 shadow-pop`}
         >
           {items.length === 0 ? (
             <p className="px-3 py-2 text-sm text-zinc-600">{emptyText}</p>
@@ -93,7 +110,7 @@ export function NavMenu({ label, items, footer, activePattern, emptyText }: NavM
             </ul>
           )}
           {footer && (
-            <div className="mt-1 border-t border-zinc-200 pt-1">
+            <div className="mt-1 border-t border-zinc-100 pt-1">
               <Link href={footer.href} className={`${itemClass} text-brand-800`} onClick={() => setOpen(false)}>
                 {footer.label}
               </Link>

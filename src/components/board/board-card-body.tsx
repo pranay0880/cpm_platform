@@ -13,7 +13,17 @@ export const PRIORITY_ACCENT: Record<TaskPriority, string> = {
 };
 
 /** The content of one board card: key, title, avatar, epic, release, summary line, icons. */
-export function BoardCardBody({ card }: { card: BoardCard }) {
+export function BoardCardBody({
+  card,
+  href,
+  selected = false,
+}: {
+  card: BoardCard;
+  /** Where the title links: the board with this ticket open in the side panel. */
+  href: string;
+  /** This ticket is the one open in the side panel. */
+  selected?: boolean;
+}) {
   return (
     <>
       <div className="flex items-start gap-2">
@@ -23,8 +33,12 @@ export function BoardCardBody({ card }: { card: BoardCard }) {
             {card.done && <span className="sr-only"> (done)</span>}
           </p>
           <Link
-            href={`/tasks/${card.taskCode}`}
-            className="mt-0.5 block text-sm text-zinc-900 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+            href={href}
+            scroll={false}
+            aria-current={selected ? 'true' : undefined}
+            className={`mt-0.5 block text-sm hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 ${
+              selected ? 'font-semibold text-brand-800' : 'text-zinc-900'
+            }`}
           >
             {card.title}
           </Link>

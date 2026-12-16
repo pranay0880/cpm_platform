@@ -1,8 +1,9 @@
+import { DropdownDetails } from '@/components/ui/dropdown-details';
 import Link from 'next/link';
 
 const STATE_LABEL = { active: 'Active', planned: 'Planned', closed: 'Closed' } as const;
 
-/** "Switch sprint" dropdown on the board: lists the project's open sprints (native <details>, no JS needed). */
+/** "Switch sprint" dropdown on the board: lists the project's open sprints (closes on an outside click or Escape). */
 export function SprintSwitcher({
   currentId,
   options,
@@ -11,14 +12,14 @@ export function SprintSwitcher({
   options: { id: string; name: string; state: keyof typeof STATE_LABEL; href: string }[];
 }) {
   return (
-    <details className="group relative">
+    <DropdownDetails className="group relative">
       <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md border border-zinc-300 px-2.5 py-1 text-sm font-medium text-zinc-800 hover:bg-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 [&::-webkit-details-marker]:hidden">
         Switch sprint
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className="group-open:rotate-180">
           <path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.8" />
         </svg>
       </summary>
-      <ul className="absolute left-0 z-20 mt-1 min-w-64 rounded border border-zinc-200 bg-white py-1 shadow-lg">
+      <ul className="absolute left-0 z-20 mt-1 min-w-64 rounded-2xl border border-zinc-200/80 bg-white py-1 shadow-pop">
         {options.map((option) => (
           <li key={option.id}>
             <Link
@@ -34,6 +35,6 @@ export function SprintSwitcher({
           </li>
         ))}
       </ul>
-    </details>
+    </DropdownDetails>
   );
 }
