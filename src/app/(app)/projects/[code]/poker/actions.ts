@@ -11,6 +11,7 @@ import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, PokerItem, PokerSessionDoc, TaskDoc } from '@/lib/db/types';
 import { createPokerSession, getPokerVersion, POKER_NO_CHANGE, updatePokerSession } from '@/lib/services/poker';
 import { notify } from '@/lib/services/notifications';
+import { announce } from '@/lib/services/teams';
 import { isPokerCard, POKER_VOTE_SECONDS } from '@/lib/poker/cards';
 import { formatDate } from '@/lib/format';
 
@@ -65,6 +66,14 @@ export async function startPokerSession(
       recipients: parsed.data.participantIds,
       projectId: created.projectId,
       subject: name,
+      detail: `${parsed.data.taskIds.length} ${parsed.data.taskIds.length === 1 ? 'item' : 'items'}`,
+      href: `/projects/${projectCode}/poker/${sessionId}`,
+    });
+    announce({
+      kind: 'poker',
+      actorId: user.id,
+      projectId: created.projectId,
+      sessionName: name,
       detail: `${parsed.data.taskIds.length} ${parsed.data.taskIds.length === 1 ? 'item' : 'items'}`,
       href: `/projects/${projectCode}/poker/${sessionId}`,
     });

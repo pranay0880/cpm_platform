@@ -5,11 +5,12 @@ const TABS = [
   { key: 'backlog', label: 'Backlog', path: '/backlog' },
   { key: 'reports', label: 'Reports', path: '/reports' },
   { key: 'poker', label: 'Planning poker', path: '/poker' },
+  { key: 'settings', label: 'Settings', path: '/settings' },
 ] as const;
 
 export type ProjectTab = (typeof TABS)[number]['key'];
 
-/** Tabs under a project's name: Releases, Backlog, Reports and Planning poker. */
+/** Tabs under a project's name: Releases, Backlog, Reports, Planning poker and Settings. */
 export function ProjectTabs({ projectCode, active }: { projectCode: string; active: ProjectTab }) {
   return (
     <nav aria-label="Project" className="mt-3 border-b border-zinc-200">

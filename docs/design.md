@@ -290,6 +290,10 @@ Indexes:
 - a unique partial index on `dedupeKey`
 - a **TTL index on `readAt`**, which deletes read notifications after 90 days
 
+### `teams_channels` (as built)
+
+One per project that posts to Microsoft Teams (§7.8): `projectId` (unique), `webhook` (AES-256-GCM encrypted with `TEAMS_WEBHOOK_SECRET`; never sent to the browser), `webhookHost`, `enabled`, `events`, `includeSubtasks`, `connectedBy/At`, `updatedBy/At`, and `lastPost` (time, ok, message) for the Settings tab.
+
 ### `poker_sessions` (as built)
 ```ts
 { _id, projectId, name, facilitatorId, participantIds: PersonId[],
@@ -365,7 +369,7 @@ Accessibility target: **WCAG 2.2 AA**. Board drag-and-drop must also work from t
 
 ### 7.1 Notifications (as built)
 
-These are notifications **inside the app**; email and Teams come later (§9). Notifications are never sent to the person who caused them or to users without app access. If creating one fails, the action that triggered it still succeeds.
+These are notifications **inside the app**, to one person each. Posts to a project's Teams channel are separate (§7.8); email comes later (§9). Notifications are never sent to the person who caused them or to users without app access. If creating one fails, the action that triggered it still succeeds.
 
 | Event | Who gets it |
 |---|---|
@@ -422,6 +426,17 @@ Concurrent votes are safe: each change checks `version` and retries. Pages check
 - **Board:** a chip shows the sprint's time left: grey, amber in the last 3 days, red when overdue.
 - **Reports tab:** shows the **current** sprint (active, else the next planned one) next to the **previous completed** sprint, each with its burndown. A switcher picks any sprint. Velocity includes the active sprint as a "(so far)" bar, which isn't counted in the average.
 
+### 7.8 Microsoft Teams channel posts (as built)
+
+Each project can post its updates to one Teams channel, through a **Teams Workflows webhook** (template "Send webhook alerts to a channel"). No Microsoft 365 admin approval or Graph app is needed.
+
+- **Settings tab** (`/projects/<code>/settings`): everyone sees whether a channel is connected; Managers and Scrum Masters (`canManageTeamsChannel`) paste the webhook URL, choose events, pause posting, send a test message or disconnect. Setup steps are on the page.
+- **Events** (`src/lib/teams/events.ts`), each a tick box. On by default: ticket created, moved to Done, sprint started or completed, planning poker started. Off by default: other status changes, assignee changed, comments. Sub-task events are skipped unless "Include sub-tasks" is ticked.
+- **Message:** one Adaptive Card per event: project, who did what ("Pranay Dasari moved P1-0004 to Done"), the ticket title, details (status from → to, assignee, comment excerpt) and an **Open in Project Hub** button. Links use `APP_URL`, else Vercel's production domain.
+- **Safety:** only Microsoft webhook hosts are accepted (`*.api.powerplatform.com`, `*.logic.azure.com`, `*.webhook.office.com`), so the server can't be pointed at other addresses. The URL is a secret (anyone with it can post), so it's encrypted at rest and never shown again.
+- **Reliability:** posts run after the response (`after()` from `next/server`) with a 10-second timeout, and failures never affect the change. They are best-effort: not retried. The last result (delivered, or the error such as "workflow deleted") shows on the Settings tab.
+- **Limits:** the workflow runs as the person who created it in Teams; if they leave, it stops and must be recreated. Microsoft throttles very busy workflows. Everyone in the channel sees what is posted (ticket titles, comment excerpts), so keep comment posts off if the channel includes people outside the project.
+
 ---
 
 ## 8. Application structure (proposed)
@@ -456,7 +471,7 @@ scripts/
 | **3. Scrum** | Backlog, sprints, story points, sprint board, close-sprint flow (move unfinished tasks) | A Scrum Master can run a full sprint | **Built,** plus: create the next sprint on completion, days-left chip, planning poker (§7.6). Per-project Scrum Masters are open (Q11). |
 | **4. Workflows & approvals** | Custom statuses + categories, optional transitions, approval steps, approvals inbox, project closure approval | A non-IT approval flow works end to end | **Not built.** Statuses and categories exist; the `requiresApproval` flag is only used for notifications and the Manager dashboard. |
 | **5. Reports** | Project dashboard, overdue list, burndown, workload | Managers can answer "what's late and who's overloaded?" | **Built:** Reports tab (burndown, velocity), role dashboards (§7.4), person progress (§7.5). |
-| **6. Notifications** | Email via SMTP (assigned, approval needed, due soon), in-app notifications | Matches `SMTP_*` in `.env.example` | **In-app done** (§7.1). Email and Teams not started; they need mail server or Microsoft 365 access. |
+| **6. Notifications** | Email via SMTP (assigned, approval needed, due soon), in-app notifications | Matches `SMTP_*` in `.env.example` | **In-app done** (§7.1). **Teams channel posts done** (§7.8, Workflows webhook per project). Email not started; it needs mail server access. Personal Teams messages (Graph) not started; they need Microsoft 365 admin approval. |
 | **7. Later** | Attachments, search, time logs, CSV export | | **Attachments done** (§5). Search started. Time logs and CSV export not started. |
 | **8. Governance (new)** | Risks and issues register, project budgets (Fixed Bid / T&M burn), resource allocation % and bench, client change requests, document repository, client/stakeholder role | Each fills its Manager dashboard panel with real data | **Not started.** The Manager dashboard already has placeholder panels for risks, budget and allocation. |
 

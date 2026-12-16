@@ -16,4 +16,6 @@ export const COLLECTIONS = {
   notifications: 'notifications',
   // Planning poker sessions: items to estimate, votes and results.
   pokerSessions: 'poker_sessions',
+  // One per project that posts to a Microsoft Teams channel; the webhook URL is encrypted (src/lib/services/teams.ts).
+  teamsChannels: 'teams_channels',
 } as const;

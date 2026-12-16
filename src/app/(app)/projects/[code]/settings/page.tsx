@@ -1,0 +1,163 @@
+import { Suspense } from 'react';
+import { notFound } from 'next/navigation';
+import type { Metadata } from 'next';
+import { requireUser } from '@/lib/auth/dal';
+import { canManageTeamsChannel } from '@/lib/auth/permissions';
+import { getDb } from '@/lib/db/mongo';
+import { COLLECTIONS } from '@/lib/db/collections';
+import type { ProjectDoc } from '@/lib/db/types';
+import { getTeamsChannel, teamsSecretConfigured } from '@/lib/services/teams';
+import { TEAMS_EVENTS } from '@/lib/teams/events';
+import { formatDateTime } from '@/lib/format';
+import { ProjectTabs } from '@/components/projects/project-tabs';
+import { TeamsChannelForm } from '@/components/projects/teams-channel-form';
+import { disconnectTeams, saveTeamsSettings, sendTeamsTestMessage } from './actions';
+
+type Props = PageProps<'/projects/[code]/settings'>;
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  return { title: `${(await params).code} settings` };
+}
+
+export default function SettingsPage({ params }: Props) {
+  return (
+    <main className="card mx-4 mb-6 flex-1 px-6 py-6 sm:mx-6 sm:px-8">
+      <Suspense fallback={<p className="text-sm text-zinc-600">Loading settings…</p>}>
+        <SettingsView code={params.then((value) => value.code)} />
+      </Suspense>
+    </main>
+  );
+}
+
+async function SettingsView({ code }: { code: Promise<string> }) {
+  const user = await requireUser();
+  const projectCode = decodeURIComponent(await code);
+  const project = await (
+    await getDb()
+  )
+    .collection<ProjectDoc>(COLLECTIONS.projects)
+    .findOne({ projectCode, template: { $exists: true } }, { projection: { _id: 1, name: 1 } });
+  if (!project) {
+    notFound();
+  }
+  const channel = await getTeamsChannel(project._id);
+  const canManage = canManageTeamsChannel(user);
+
+  return (
+    <>
+      <p className="text-sm text-zinc-700">{project.name}</p>
+      <h1 className="text-2xl font-semibold text-zinc-900">Settings</h1>
+      <ProjectTabs projectCode={projectCode} active="settings" />
+
+      <section aria-labelledby="teams-heading" className="mt-6 max-w-3xl">
+        <h2 id="teams-heading" className="text-base font-semibold text-zinc-900">
+          Microsoft Teams channel
+        </h2>
+        <p className="mt-1 text-sm text-zinc-700">
+          Post this project’s updates to a Teams channel, so the team sees new tickets, finished work and sprints
+          without opening Project Hub. Personal notifications (the bell) are not affected.
+        </p>
+
+        <ChannelStatus channel={channel} />
+
+        {canManage ? (
+          <div className="mt-5">
+            <TeamsChannelForm
+              key={channel?.updatedAt?.toISOString() ?? 'new'}
+              connected={Boolean(channel)}
+              enabled={channel?.enabled ?? true}
+              events={channel?.events ?? TEAMS_EVENTS.filter((event) => event.defaultOn).map((event) => event.key)}
+              includeSubtasks={channel?.includeSubtasks ?? false}
+              secretConfigured={teamsSecretConfigured()}
+              saveAction={saveTeamsSettings.bind(null, projectCode)}
+              testAction={sendTeamsTestMessage.bind(null, projectCode)}
+              disconnectAction={disconnectTeams.bind(null, projectCode)}
+            />
+          </div>
+        ) : (
+          <p className="mt-4 text-sm text-zinc-700">
+            {channel
+              ? `Posting: ${
+                  TEAMS_EVENTS.filter((event) => channel.events.includes(event.key))
+                    .map((event) => event.label.toLowerCase())
+                    .join(', ') || 'nothing'
+                }.`
+              : ''}{' '}
+            Only a Manager or Scrum Master can change this.
+          </p>
+        )}
+
+        {canManage && <SetupSteps open={!channel} />}
+      </section>
+    </>
+  );
+}
+
+function ChannelStatus({ channel }: { channel: Awaited<ReturnType<typeof getTeamsChannel>> }) {
+  if (!channel) {
+    return (
+      <p className="mt-4 rounded-md bg-zinc-50 px-4 py-3 text-sm text-zinc-800">
+        <span className="font-semibold">Not connected.</span> Nothing is posted to Teams.
+      </p>
+    );
+  }
+  const tone = channel.unreadable || channel.lastPost?.ok === false ? 'warn' : channel.enabled ? 'ok' : 'off';
+  return (
+    <div
+      className={`mt-4 rounded-md px-4 py-3 text-sm ${
+        tone === 'warn'
+          ? 'bg-amber-50 text-amber-950'
+          : tone === 'ok'
+            ? 'bg-green-50 text-green-950'
+            : 'bg-zinc-50 text-zinc-800'
+      }`}
+    >
+      <p>
+        <span className="font-semibold">{channel.enabled ? 'Connected' : 'Connected, posting paused'}</span>
+        {' · '}
+        {channel.webhookHost}
+      </p>
+      <p className="mt-0.5 text-xs">
+        Connected by {channel.connectedBy}
+        {channel.connectedAt ? ` on ${formatDateTime(channel.connectedAt)}` : ''}
+        {channel.updatedAt && channel.updatedAt.getTime() !== channel.connectedAt?.getTime()
+          ? ` · last changed by ${channel.updatedBy} on ${formatDateTime(channel.updatedAt)}`
+          : ''}
+      </p>
+      {channel.unreadable && (
+        <p className="mt-1 font-medium">
+          The saved webhook URL can’t be read (the server’s TEAMS_WEBHOOK_SECRET is missing or changed). Paste the URL
+          again.
+        </p>
+      )}
+      {channel.lastPost && (
+        <p className="mt-1 text-xs">
+          Last post {formatDateTime(channel.lastPost.at)}:{' '}
+          {channel.lastPost.ok ? 'delivered' : <span className="font-medium">failed. {channel.lastPost.message}</span>}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function SetupSteps({ open }: { open: boolean }) {
+  return (
+    <details open={open} className="mt-8 rounded-md border border-zinc-200 px-4 py-3 text-sm text-zinc-800">
+      <summary className="cursor-pointer font-semibold text-zinc-900">How to get the webhook URL</summary>
+      <ol className="mt-3 list-decimal space-y-2 pl-5">
+        <li>In Teams, open the project’s channel. Hover over its name and choose ⋯ → Workflows.</li>
+        <li>
+          Pick the template <span className="font-medium">Send webhook alerts to a channel</span>. Sign in if Teams
+          asks, check that the team and channel are right, then choose Add workflow.
+        </li>
+        <li>Copy the URL Teams shows at the end (it starts with https:// and is long). Then choose Done.</li>
+        <li>Paste it above, choose what to post, save, and send a test message.</li>
+      </ol>
+      <p className="mt-3 text-xs text-zinc-600">
+        Treat the URL like a password: anyone who has it can post to the channel. It is stored encrypted and never shown
+        again. If it leaks, delete the workflow in Teams and connect a new one. The workflow runs under the account that
+        created it, so if that person leaves, create it again from another account.
+      </p>
+    </details>
+  );
+}

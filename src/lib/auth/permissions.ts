@@ -73,3 +73,8 @@ export function canAssignTask(): boolean {
 export function canRunPoker(user: SessionUser): boolean {
   return user.role === 'manager' || user.role === 'scrum_master';
 }
+
+/** Connect, change or disconnect a project's Microsoft Teams channel: Manager and Scrum Master. */
+export function canManageTeamsChannel(user: SessionUser): boolean {
+  return user.role === 'manager' || user.role === 'scrum_master';
+}

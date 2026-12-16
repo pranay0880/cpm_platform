@@ -10,6 +10,7 @@ import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, ProjectDoc, SprintDoc, TaskDoc } from '@/lib/db/types';
 import { isReviewStatus } from '@/lib/sprints/review';
 import { notify } from '@/lib/services/notifications';
+import { announce } from '@/lib/services/teams';
 import { formatDate } from '@/lib/format';
 import { createNextSprint } from '@/lib/services/sprint-next';
 import { companyToday } from '@/lib/sprints/next';
@@ -158,6 +159,16 @@ export async function startSprint(
       detail: endDate ? `ends ${formatDate(endDate)}` : null,
       href: `/projects/${project.projectCode}/board?sprint=${sprint._id.toHexString()}`,
     });
+    announce({
+      kind: 'sprint_started',
+      actorId: user.id,
+      projectId: project._id,
+      sprintName: sprint.name,
+      detail: endDate
+        ? `Ends ${formatDate(endDate)} · ${committedPoints} points committed`
+        : `${committedPoints} points committed`,
+      href: `/projects/${project.projectCode}/board?sprint=${sprint._id.toHexString()}`,
+    });
   } catch (cause) {
     console.error('startSprint failed', cause);
     return { error: 'Something went wrong. Please try again.' };
@@ -296,17 +307,27 @@ export async function completeSprint(
       })),
     ]);
     const doneCount = items.length - unfinished.length;
+    const completedDetail =
+      unfinished.length > 0
+        ? `${doneCount} done · ${unfinished.length} moved to ${next ? next.name : 'the backlog'}`
+        : `${doneCount} done${created ? ` · ${created.name} created` : ''}`;
+    const completedHref = `/projects/${project.projectCode}/board?sprint=${(next?._id ?? created?._id ?? sprint._id).toHexString()}`;
+    announce({
+      kind: 'sprint_completed',
+      actorId: user.id,
+      projectId: project._id,
+      sprintName: sprint.name,
+      detail: completedDetail,
+      href: completedHref,
+    });
     await notify({
       type: 'sprint_completed',
       actorId: user.id,
       recipients: assignees,
       projectId: project._id,
       subject: sprint.name,
-      detail:
-        unfinished.length > 0
-          ? `${doneCount} done · ${unfinished.length} moved to ${next ? next.name : 'the backlog'}`
-          : `${doneCount} done${created ? ` · ${created.name} created` : ''}`,
-      href: `/projects/${project.projectCode}/board?sprint=${(next?._id ?? created?._id ?? sprint._id).toHexString()}`,
+      detail: completedDetail,
+      href: completedHref,
     });
   } catch (cause) {
     console.error('completeSprint failed', cause);

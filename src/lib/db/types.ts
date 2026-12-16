@@ -1,5 +1,6 @@
 import type { ObjectId } from 'mongodb';
 import type { ProjectTemplate, StatusCategory, TaskPriority, TaskType } from '@/lib/tasks/constants';
+import type { TeamsEventKey } from '@/lib/teams/events';
 
 /** AuthX EmpId (e.g. "AA123"). People live in AuthX (src/lib/authx/directory.ts), not in this database. */
 export type PersonId = string;
@@ -232,4 +233,24 @@ export interface PokerSessionDoc {
   createdAt: Date;
   updatedAt: Date;
   endedAt: Date | null;
+}
+
+/** A project's Microsoft Teams channel connection (Workflows webhook). One per project. */
+export interface TeamsChannelDoc {
+  _id: ObjectId;
+  projectId: ObjectId;
+  /** The webhook URL, AES-256-GCM encrypted with TEAMS_WEBHOOK_SECRET. Never sent to the browser. */
+  webhook: string;
+  /** Host of the webhook, shown so people can tell which workflow is connected. */
+  webhookHost: string;
+  enabled: boolean;
+  events: TeamsEventKey[];
+  /** Also post sub-task events (created, status, assignee, comments). */
+  includeSubtasks: boolean;
+  connectedBy: PersonId;
+  connectedAt: Date;
+  updatedBy: PersonId;
+  updatedAt: Date;
+  /** Result of the most recent post, shown on the settings page. */
+  lastPost?: { at: Date; ok: boolean; message: string | null };
 }

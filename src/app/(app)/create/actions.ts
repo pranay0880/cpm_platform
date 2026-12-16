@@ -11,6 +11,7 @@ import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, ProjectDoc, ReleaseDoc, TaskDoc } from '@/lib/db/types';
 import { isActiveAppUser } from '@/lib/authx/directory';
 import { notifyAssignment } from '@/lib/services/notifications';
+import { announce } from '@/lib/services/teams';
 import { PROJECT_TEMPLATES, TASK_PRIORITIES } from '@/lib/tasks/constants';
 import { buildTaskKey } from '@/lib/tasks/task-key';
 import { DEFAULT_STATUSES, PROJECT_CODE_PATTERN, PROJECT_NUMBER_COUNTER_ID } from '@/lib/projects/defaults';
@@ -268,6 +269,13 @@ export async function createWorkItem(_prev: CreateState | undefined, formData: F
       task: { _id: inserted.insertedId, taskCode, title: input.title, projectId: project._id },
       from: null,
       to: input.assigneeId ?? null,
+    });
+    announce({
+      kind: 'created',
+      actorId: creatorId,
+      projectId: project._id,
+      task: { taskCode, title: input.title, type: input.type },
+      assigneeId: input.assigneeId ?? null,
     });
   } catch (cause) {
     console.error('createWorkItem failed', cause);

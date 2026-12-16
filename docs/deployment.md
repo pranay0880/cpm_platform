@@ -64,6 +64,8 @@ To deploy from a laptop instead: `npm i -g vercel`, then `vercel link` and `verc
 | `AUTHX_JWT_SECRET` | the key AuthX signs tokens with | Needed once `LOGIN_MODE=authx`; without it, AuthX tokens aren't verified (design.md Q14). Mark it *Sensitive*. |
 | `AUTHX_PROJECT_CODE` | `AAP-SPM` | Optional; this is the default. |
 | `APP_TIME_ZONE` | `Asia/Kolkata` | Optional; this is the default. Vercel's servers run in UTC, so this keeps "today", due dates and sprint days correct. |
+| `TEAMS_WEBHOOK_SECRET` | a random string of 32+ characters | Needed to connect project Teams channels (Settings tab). It encrypts the saved webhook URLs: use the **same value** locally and on Vercel if they share a database, and don't change it later, or saved channels must be reconnected. Mark it *Sensitive*. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. |
+| `APP_URL` | `https://cpm-platform-ecru.vercel.app` | Optional. Address used in Teams message links; defaults to Vercel's production domain. Set it if you add a custom domain. |
 | `MONGODB_DNS_SERVERS`, `NEXT_TEST_WASM_DIR` | *(don't set)* | Workarounds for local Windows machines only. |
 
 Set the production variables for the **Production** environment. If previews should use a separate test database, give them a different `MONGODB_URI` in the **Preview** environment.

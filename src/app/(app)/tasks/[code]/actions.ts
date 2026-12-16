@@ -19,6 +19,7 @@ import { buildTaskKey } from '@/lib/tasks/task-key';
 import { EDIT_VALUE, EDITABLE_FIELDS, type EditableField } from '@/lib/tasks/editable';
 import { commentExcerpt, mentionedIds } from '@/lib/mentions';
 import { audienceOf, notify, notifyAssignment, notifyStatusChange, watchTask } from '@/lib/services/notifications';
+import { announce } from '@/lib/services/teams';
 
 export interface ActionState {
   error?: string;
@@ -82,6 +83,15 @@ export async function changeTaskStatus(
       at: now,
     });
     await notifyStatusChange({ actorId: user.id, task, project, statusId: statusId.data });
+    announce({
+      kind: 'status',
+      actorId: user.id,
+      projectId: task.projectId,
+      task,
+      from: project.statuses.find((status) => status.id === task.statusId)?.name ?? 'No status',
+      to: target.name,
+      done: target.category === 'done',
+    });
   } catch (cause) {
     console.error('changeTaskStatus failed', cause);
     return { error: GENERIC_ERROR };
@@ -149,6 +159,7 @@ export async function addComment(
       task,
       excerpt,
     });
+    announce({ kind: 'comment', actorId: authorId, projectId: task.projectId, task, excerpt });
     // Commenting on a ticket means you follow it from now on.
     await watchTask(task._id, [authorId]);
   } catch (cause) {
@@ -239,6 +250,15 @@ export async function updateTaskField(
         from: task.assigneeId ?? null,
         to: (parsed.data as string | null) ?? null,
       });
+      if ((task.assigneeId ?? null) !== ((parsed.data as string | null) ?? null)) {
+        announce({
+          kind: 'assigned',
+          actorId: user.id,
+          projectId: task.projectId,
+          task,
+          to: (parsed.data as string | null) ?? null,
+        });
+      }
     }
   } catch (cause) {
     console.error('updateTaskField failed', cause);
@@ -337,6 +357,13 @@ export async function addSubtask(
       task: { _id: inserted.insertedId, taskCode, title: title.data, projectId: project._id },
       from: null,
       to: parent.assigneeId ?? null,
+    });
+    announce({
+      kind: 'created',
+      actorId: creatorId,
+      projectId: project._id,
+      task: { taskCode, title: title.data, type: 'subtask' },
+      assigneeId: parent.assigneeId ?? null,
     });
   } catch (cause) {
     console.error('addSubtask failed', cause);
