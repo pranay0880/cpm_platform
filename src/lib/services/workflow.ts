@@ -1,6 +1,7 @@
 import 'server-only';
 import type { ObjectId } from 'mongodb';
 import { getDb } from '@/lib/db/mongo';
+import { inTransaction } from '@/lib/db/transaction';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, ProjectDoc, ProjectStatus } from '@/lib/db/types';
 import { canRequireApproval } from '@/lib/tasks/approval';
@@ -42,16 +43,23 @@ export async function setApprovalStatuses(input: {
     return after;
   }
   const now = new Date();
-  await projects.updateOne({ _id: input.projectId }, { $set: { statuses, updatedAt: now } });
-  await db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne({
-    actorId: input.actorId,
-    action: 'project.workflow_changed',
-    entityType: 'project',
-    entityId: input.projectId,
-    projectId: input.projectId,
-    before: { approvalStatusIds: before },
-    after: { approvalStatusIds: after },
-    at: now,
+  await inTransaction(async (session, tx) => {
+    await tx
+      .collection<ProjectDoc>(COLLECTIONS.projects)
+      .updateOne({ _id: input.projectId }, { $set: { statuses, updatedAt: now } }, { session });
+    await tx.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne(
+      {
+        actorId: input.actorId,
+        action: 'project.workflow_changed',
+        entityType: 'project',
+        entityId: input.projectId,
+        projectId: input.projectId,
+        before: { approvalStatusIds: before },
+        after: { approvalStatusIds: after },
+        at: now,
+      },
+      { session },
+    );
   });
   return after;
 }

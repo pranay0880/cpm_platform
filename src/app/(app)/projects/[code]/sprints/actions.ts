@@ -7,13 +7,14 @@ import { requireUser } from '@/lib/auth/dal';
 import { canManageReleases } from '@/lib/auth/permissions';
 import { getProjectRoles } from '@/lib/services/project-roles';
 import { getDb } from '@/lib/db/mongo';
+import { inTransaction } from '@/lib/db/transaction';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, ProjectDoc, SprintDoc, TaskDoc } from '@/lib/db/types';
 import { isReviewStatus } from '@/lib/sprints/review';
 import { notify } from '@/lib/services/notifications';
 import { announce } from '@/lib/services/teams';
 import { formatDate } from '@/lib/format';
-import { createNextSprint } from '@/lib/services/sprint-next';
+import { createNextSprint, retryOnDuplicateKey } from '@/lib/services/sprint-next';
 import { companyToday } from '@/lib/sprints/next';
 
 export interface SprintActionState {
@@ -121,34 +122,45 @@ export async function startSprint(
 
     const now = new Date();
     const input = parsed.data;
-    // The state guard makes a double submit harmless: only one update matches.
-    const result = await sprints.updateOne(
-      { _id: sprint._id, state: 'planned' },
-      {
-        $set: {
-          state: 'active',
-          startDate: toDate(input.startDate),
-          endDate: toDate(input.endDate),
-          goal: input.goal,
-          startedAt: now,
-          committedPoints,
-          updatedAt: now,
+    // The state guard makes a double submit harmless: only one update matches. The start and its audit row
+    // are saved together.
+    const started = await inTransaction(async (session, tx) => {
+      const result = await tx.collection<SprintDoc>(COLLECTIONS.sprints).updateOne(
+        { _id: sprint._id, state: 'planned' },
+        {
+          $set: {
+            state: 'active',
+            startDate: toDate(input.startDate),
+            endDate: toDate(input.endDate),
+            goal: input.goal,
+            startedAt: now,
+            committedPoints,
+            updatedAt: now,
+          },
         },
-      },
-    );
-    if (result.modifiedCount === 0) {
+        { session },
+      );
+      if (result.modifiedCount === 0) {
+        return false;
+      }
+      await tx.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne(
+        {
+          actorId: user.id,
+          action: 'sprint.started',
+          entityType: 'sprint',
+          entityId: sprint._id,
+          projectId: project._id,
+          before: { state: 'planned' },
+          after: { state: 'active', startDate: input.startDate, endDate: input.endDate, committedPoints },
+          at: now,
+        },
+        { session },
+      );
+      return true;
+    });
+    if (!started) {
       return { error: 'Someone else changed this sprint. Reload and try again.' };
     }
-    await db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne({
-      actorId: user.id,
-      action: 'sprint.started',
-      entityType: 'sprint',
-      entityId: sprint._id,
-      projectId: project._id,
-      before: { state: 'planned' },
-      after: { state: 'active', startDate: input.startDate, endDate: input.endDate, committedPoints },
-      at: now,
-    });
     // Everyone with work in the sprint hears that it started, and when it ends.
     const endDate = toDate(input.endDate);
     await notify({
@@ -251,62 +263,76 @@ export async function completeSprint(
     const completedPoints = items.filter(isDone).reduce((total, task) => total + (task.storyPoints ?? 0), 0);
 
     const now = new Date();
-    const result = await db
-      .collection<SprintDoc>(COLLECTIONS.sprints)
-      .updateOne(
-        { _id: sprint._id, state: 'active' },
-        { $set: { state: 'closed', completedAt: now, completedPoints, updatedAt: now } },
-      );
-    if (result.modifiedCount === 0) {
+    // Closing the sprint, creating the next one, moving unfinished work and the audit rows are one transaction:
+    // all saved, or none. A clash numbering the next sprint retries the whole transaction.
+    const outcome = await retryOnDuplicateKey(() =>
+      inTransaction(async (session, tx) => {
+        const result = await tx
+          .collection<SprintDoc>(COLLECTIONS.sprints)
+          .updateOne(
+            { _id: sprint._id, state: 'active' },
+            { $set: { state: 'closed', completedAt: now, completedPoints, updatedAt: now } },
+            { session },
+          );
+        if (result.modifiedCount === 0) {
+          return null;
+        }
+        // "Create the next sprint": a planned sprint in the same release, ready to receive unfinished work.
+        const createdSprint = parsed.data.createNext
+          ? await createNextSprint(tx, sprint, user.id, companyToday(now, APP_TIME_ZONE), session)
+          : null;
+        const target = parsed.data.target === NEW_SPRINT ? createdSprint : next;
+        const targetId = target?._id ?? null;
+        const targetReleaseId = target?.releaseId ?? null;
+        if (unfinished.length > 0) {
+          const ids = unfinished.map((task) => task._id);
+          await tx
+            .collection<TaskDoc>(COLLECTIONS.tasks)
+            .updateMany(
+              { $or: [{ _id: { $in: ids } }, { parentId: { $in: ids } }] },
+              { $set: { sprintId: targetId, releaseId: targetReleaseId, updatedAt: now } },
+              { session },
+            );
+        }
+        await tx.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertMany(
+          [
+            {
+              actorId: user.id,
+              action: 'sprint.completed',
+              entityType: 'sprint',
+              entityId: sprint._id,
+              projectId: project._id,
+              before: { state: 'active' },
+              after: {
+                state: 'closed',
+                completedPoints,
+                doneCount: items.length - unfinished.length,
+                carriedOver: unfinished.length,
+                carriedTo: targetId,
+              },
+              at: now,
+            },
+            ...unfinished.map((task) => ({
+              actorId: user.id,
+              action: 'task.sprint_changed' as const,
+              entityType: 'task' as const,
+              entityId: task._id,
+              projectId: project._id,
+              before: { sprintId: sprint._id, releaseId: task.releaseId ?? null },
+              after: { sprintId: targetId, releaseId: targetReleaseId },
+              at: now,
+            })),
+          ],
+          { session },
+        );
+        return { created: createdSprint, target };
+      }),
+    );
+    if (!outcome) {
       return { error: 'Someone else changed this sprint. Reload and try again.' };
     }
-
-    // "Create the next sprint": a planned sprint in the same release, ready to receive unfinished work.
-    const created = parsed.data.createNext
-      ? await createNextSprint(db, sprint, user.id, companyToday(now, APP_TIME_ZONE))
-      : null;
-    if (parsed.data.target === NEW_SPRINT) {
-      next = created;
-    }
-
-    const nextSprintId = next?._id ?? null;
-    const nextReleaseId = next?.releaseId ?? null;
-    if (unfinished.length > 0) {
-      const ids = unfinished.map((task) => task._id);
-      await tasksCollection.updateMany(
-        { $or: [{ _id: { $in: ids } }, { parentId: { $in: ids } }] },
-        { $set: { sprintId: nextSprintId, releaseId: nextReleaseId, updatedAt: now } },
-      );
-    }
-    const activity = db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity);
-    await activity.insertMany([
-      {
-        actorId: user.id,
-        action: 'sprint.completed',
-        entityType: 'sprint',
-        entityId: sprint._id,
-        projectId: project._id,
-        before: { state: 'active' },
-        after: {
-          state: 'closed',
-          completedPoints,
-          doneCount: items.length - unfinished.length,
-          carriedOver: unfinished.length,
-          carriedTo: nextSprintId,
-        },
-        at: now,
-      },
-      ...unfinished.map((task) => ({
-        actorId: user.id,
-        action: 'task.sprint_changed' as const,
-        entityType: 'task' as const,
-        entityId: task._id,
-        projectId: project._id,
-        before: { sprintId: sprint._id, releaseId: task.releaseId ?? null },
-        after: { sprintId: nextSprintId, releaseId: nextReleaseId },
-        at: now,
-      })),
-    ]);
+    const created = outcome.created;
+    next = outcome.target;
     const doneCount = items.length - unfinished.length;
     const completedDetail =
       unfinished.length > 0

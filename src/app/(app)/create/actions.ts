@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { requireUser } from '@/lib/auth/dal';
 import { canCreateProject, canCreateWorkItem } from '@/lib/auth/permissions';
 import { getDb } from '@/lib/db/mongo';
+import { inTransaction } from '@/lib/db/transaction';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, ProjectDoc, ReleaseDoc, TaskDoc } from '@/lib/db/types';
 import { isActiveAppUser } from '@/lib/authx/directory';
@@ -71,41 +72,49 @@ export async function createProject(_prev: CreateState | undefined, formData: Fo
       return { fieldErrors: { projectCode: 'That key is already used by another project.' }, values };
     }
 
-    const counter = await db
-      .collection<{ _id: string; seq: number }>('counters')
-      .findOneAndUpdate(
-        { _id: PROJECT_NUMBER_COUNTER_ID },
-        { $inc: { seq: 1 } },
-        { upsert: true, returnDocument: 'after' },
-      );
-    const projectNumber = counter?.seq ?? 1;
     const creatorId = user.id;
     const now = new Date();
-    const inserted = await projects.insertOne({
-      projectCode: input.projectCode,
-      projectNumber,
-      name: input.name,
-      description: input.description,
-      template: input.template,
-      statuses: DEFAULT_STATUSES[input.template],
-      memberIds: [creatorId],
-      teamIds: [],
-      // A Manager picks the Scrum Masters afterwards, in the project's settings (Q11).
-      scrumMasterIds: [],
-      taskCounter: 0,
-      status: 'active',
-      createdAt: now,
-      updatedAt: now,
-    });
-    await db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne({
-      actorId: creatorId,
-      action: 'project.created',
-      entityType: 'project',
-      entityId: inserted.insertedId,
-      projectId: inserted.insertedId,
-      before: null,
-      after: { projectCode: input.projectCode, name: input.name },
-      at: now,
+    await inTransaction(async (session, tx) => {
+      const counter = await tx
+        .collection<{ _id: string; seq: number }>('counters')
+        .findOneAndUpdate(
+          { _id: PROJECT_NUMBER_COUNTER_ID },
+          { $inc: { seq: 1 } },
+          { upsert: true, returnDocument: 'after', session },
+        );
+      const projectNumber = counter?.seq ?? 1;
+      const inserted = await tx.collection<Omit<ProjectDoc, '_id'>>(COLLECTIONS.projects).insertOne(
+        {
+          projectCode: input.projectCode,
+          projectNumber,
+          name: input.name,
+          description: input.description,
+          template: input.template,
+          statuses: DEFAULT_STATUSES[input.template],
+          memberIds: [creatorId],
+          teamIds: [],
+          // A Manager picks the Scrum Masters afterwards, in the project's settings (Q11).
+          scrumMasterIds: [],
+          taskCounter: 0,
+          status: 'active',
+          createdAt: now,
+          updatedAt: now,
+        },
+        { session },
+      );
+      await tx.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne(
+        {
+          actorId: creatorId,
+          action: 'project.created',
+          entityType: 'project',
+          entityId: inserted.insertedId,
+          projectId: inserted.insertedId,
+          before: null,
+          after: { projectCode: input.projectCode, name: input.name },
+          at: now,
+        },
+        { session },
+      );
     });
   } catch (cause) {
     if (cause instanceof MongoServerError && cause.code === DUPLICATE_KEY) {
@@ -219,52 +228,62 @@ export async function createWorkItem(_prev: CreateState | undefined, formData: F
     }
 
     const firstStatus = [...project.statuses].sort((a, b) => a.order - b.order)[0];
-    // Atomic counter: two people creating at once never get the same key.
-    const counted = await projects.findOneAndUpdate(
-      { _id: project._id },
-      { $inc: { taskCounter: 1 } },
-      { returnDocument: 'after' },
-    );
-    const seq = Number(counted?.taskCounter);
-    taskCode = buildTaskKey(project.projectNumber, seq);
     const creatorId = user.id;
     const now = new Date();
-    const inserted = await tasks.insertOne({
-      projectId: project._id,
-      taskCode,
-      seq,
-      type: input.type,
-      parentId: null,
-      epicId,
-      title: input.title,
-      description: input.description,
-      statusId: firstStatus?.id ?? 'todo',
-      assigneeId: input.assigneeId,
-      reporterId: creatorId,
-      // The reporter and assignee follow the item from the start.
-      watcherIds: [...new Set([creatorId, input.assigneeId].filter((id): id is string => Boolean(id)))],
-      priority: input.priority,
-      dueDate: input.dueDate,
-      // Work items belong to one release; an epic can span several (releaseIds).
-      releaseId: isEpic ? null : (release?._id ?? null),
-      sprintId: null,
-      ...(isEpic ? { releaseIds: release ? [release._id] : [] } : {}),
-      storyPoints: isEpic ? null : input.storyPoints,
-      labels: [],
-      order: seq,
-      createdAt: now,
-      updatedAt: now,
+    // Counter, task and audit row in one transaction. The counter is atomic: two people creating at once never
+    // get the same key.
+    const created = await inTransaction(async (session, tx) => {
+      const counted = await tx
+        .collection<ProjectDoc>(COLLECTIONS.projects)
+        .findOneAndUpdate({ _id: project._id }, { $inc: { taskCounter: 1 } }, { returnDocument: 'after', session });
+      const seq = Number(counted?.taskCounter);
+      const code = buildTaskKey(project.projectNumber, seq);
+      const inserted = await tx.collection<Omit<TaskDoc, '_id'>>(COLLECTIONS.tasks).insertOne(
+        {
+          projectId: project._id,
+          taskCode: code,
+          seq,
+          type: input.type,
+          parentId: null,
+          epicId,
+          title: input.title,
+          description: input.description,
+          statusId: firstStatus?.id ?? 'todo',
+          assigneeId: input.assigneeId,
+          reporterId: creatorId,
+          // The reporter and assignee follow the item from the start.
+          watcherIds: [...new Set([creatorId, input.assigneeId].filter((id): id is string => Boolean(id)))],
+          priority: input.priority,
+          dueDate: input.dueDate,
+          // Work items belong to one release; an epic can span several (releaseIds).
+          releaseId: isEpic ? null : (release?._id ?? null),
+          sprintId: null,
+          ...(isEpic ? { releaseIds: release ? [release._id] : [] } : {}),
+          storyPoints: isEpic ? null : input.storyPoints,
+          labels: [],
+          order: seq,
+          createdAt: now,
+          updatedAt: now,
+        },
+        { session },
+      );
+      await tx.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne(
+        {
+          actorId: creatorId,
+          action: 'task.created',
+          entityType: 'task',
+          entityId: inserted.insertedId,
+          projectId: project._id,
+          before: null,
+          after: { taskCode: code, type: input.type },
+          at: now,
+        },
+        { session },
+      );
+      return { taskCode: code, insertedId: inserted.insertedId };
     });
-    await db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne({
-      actorId: creatorId,
-      action: 'task.created',
-      entityType: 'task',
-      entityId: inserted.insertedId,
-      projectId: project._id,
-      before: null,
-      after: { taskCode, type: input.type },
-      at: now,
-    });
+    taskCode = created.taskCode;
+    const inserted = { insertedId: created.insertedId };
     await notifyAssignment({
       actorId: creatorId,
       task: { _id: inserted.insertedId, taskCode, title: input.title, projectId: project._id },

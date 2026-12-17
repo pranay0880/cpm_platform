@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { requireUser } from '@/lib/auth/dal';
 import { canMoveTaskBetweenBacklogAndSprint } from '@/lib/auth/permissions';
 import { getDb } from '@/lib/db/mongo';
+import { inTransaction } from '@/lib/db/transaction';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, SprintDoc, TaskDoc } from '@/lib/db/types';
 
@@ -65,16 +66,24 @@ export async function moveTaskToSprint(taskCode: string, target: string): Promis
     const update = sprint
       ? { sprintId: sprint._id, releaseId: sprint.releaseId, updatedAt: now }
       : { sprintId: null, releaseId: null, updatedAt: now };
-    await tasks.updateMany({ $or: [{ _id: task._id }, { parentId: task._id }] }, { $set: update });
-    await db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne({
-      actorId: user.id,
-      action: 'task.sprint_changed',
-      entityType: 'task',
-      entityId: task._id,
-      projectId: task.projectId,
-      before: { sprintId: task.sprintId, releaseId: task.releaseId ?? null },
-      after: { sprintId: nextSprintId, releaseId: sprint?.releaseId ?? null },
-      at: now,
+    // The move (with its sub-tasks) and its audit row are saved together.
+    await inTransaction(async (session, tx) => {
+      await tx
+        .collection<TaskDoc>(COLLECTIONS.tasks)
+        .updateMany({ $or: [{ _id: task._id }, { parentId: task._id }] }, { $set: update }, { session });
+      await tx.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne(
+        {
+          actorId: user.id,
+          action: 'task.sprint_changed',
+          entityType: 'task',
+          entityId: task._id,
+          projectId: task.projectId,
+          before: { sprintId: task.sprintId, releaseId: task.releaseId ?? null },
+          after: { sprintId: nextSprintId, releaseId: sprint?.releaseId ?? null },
+          at: now,
+        },
+        { session },
+      );
     });
   } catch (cause) {
     console.error('moveTaskToSprint failed', cause);

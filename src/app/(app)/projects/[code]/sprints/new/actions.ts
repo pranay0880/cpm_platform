@@ -7,6 +7,7 @@ import { requireUser } from '@/lib/auth/dal';
 import { canManageReleases } from '@/lib/auth/permissions';
 import { getProjectRoles } from '@/lib/services/project-roles';
 import { getDb } from '@/lib/db/mongo';
+import { inTransaction } from '@/lib/db/transaction';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, ProjectDoc, ReleaseDoc, SprintDoc } from '@/lib/db/types';
 import type { CreateState } from '@/app/(app)/create/actions';
@@ -87,19 +88,39 @@ export async function createSprint(
       const name = input.name || `R${input.releaseNumber} Sprint ${number}`;
       const now = new Date();
       try {
-        const inserted = await sprints.insertOne({
-          projectId: project._id,
-          releaseId: release._id,
-          number,
-          name,
-          goal: input.goal,
-          startDate: input.startDate,
-          endDate: input.endDate,
-          state: 'planned',
-          createdAt: now,
-          updatedAt: now,
+        // The sprint and its audit row are saved together.
+        const id = await inTransaction(async (session, tx) => {
+          const inserted = await tx.collection<Omit<SprintDoc, '_id'>>(COLLECTIONS.sprints).insertOne(
+            {
+              projectId: project._id,
+              releaseId: release._id,
+              number,
+              name,
+              goal: input.goal,
+              startDate: input.startDate,
+              endDate: input.endDate,
+              state: 'planned',
+              createdAt: now,
+              updatedAt: now,
+            },
+            { session },
+          );
+          await tx.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne(
+            {
+              actorId: user.id,
+              action: 'sprint.created',
+              entityType: 'sprint',
+              entityId: inserted.insertedId,
+              projectId: project._id,
+              before: null,
+              after: { releaseNumber: input.releaseNumber, number, name },
+              at: now,
+            },
+            { session },
+          );
+          return inserted.insertedId;
         });
-        created = { id: inserted.insertedId, number, name };
+        created = { id, number, name };
       } catch (cause) {
         if (!(cause instanceof MongoServerError && cause.code === DUPLICATE_KEY)) {
           throw cause;
@@ -109,17 +130,6 @@ export async function createSprint(
     if (!created) {
       return { error: 'Someone else created a sprint at the same moment. Please try again.', values };
     }
-
-    await db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne({
-      actorId: user.id,
-      action: 'sprint.created',
-      entityType: 'sprint',
-      entityId: created.id,
-      projectId: project._id,
-      before: null,
-      after: { releaseNumber: input.releaseNumber, number: created.number, name: created.name },
-      at: new Date(),
-    });
   } catch (cause) {
     console.error('createSprint failed', cause);
     return { error: 'Something went wrong. Please try again.', values };

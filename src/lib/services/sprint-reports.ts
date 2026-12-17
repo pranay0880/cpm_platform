@@ -3,6 +3,7 @@ import { ObjectId } from 'mongodb';
 import { getDb } from '@/lib/db/mongo';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, ProjectDoc, SprintDoc, TaskDoc } from '@/lib/db/types';
+import { taskTimeline } from '@/lib/sprints/timeline';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const VELOCITY_SPRINTS = 6;
@@ -91,38 +92,6 @@ function startOfDay(day: string): Date {
 }
 
 const dayLabel = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' });
-
-const idString = (value: unknown): string | null =>
-  value instanceof ObjectId ? value.toHexString() : typeof value === 'string' ? value : null;
-
-/**
- * Rebuilds each task's sprint membership and status at any moment from the activity log
- * (task.sprint_changed and task.status_changed), so scope added or removed mid-sprint counts.
- * Story points are today's values.
- */
-function timeline(
-  task: Pick<TaskDoc, '_id' | 'sprintId' | 'statusId' | 'createdAt'>,
-  events: ActivityDoc[],
-  sprintId: string,
-) {
-  const sprintEvents = events.filter((event) => event.action === 'task.sprint_changed');
-  const statusEvents = events.filter((event) => event.action === 'task.status_changed');
-  const valueAt = (list: ActivityDoc[], field: string, current: string | null, at: Date): string | null => {
-    let value: string | null = list.length > 0 ? idString(list[0]?.before?.[field]) : current;
-    for (const event of list) {
-      if (event.at > at) {
-        break;
-      }
-      value = idString(event.after?.[field]);
-    }
-    return value;
-  };
-  return {
-    inSprint: (at: Date) =>
-      at >= task.createdAt && valueAt(sprintEvents, 'sprintId', idString(task.sprintId), at) === sprintId,
-    statusAt: (at: Date) => valueAt(statusEvents, 'statusId', task.statusId, at),
-  };
-}
 
 const finishedAt = (sprint: SprintDoc) => (sprint.completedAt ?? sprint.endDate ?? sprint.updatedAt).getTime();
 
@@ -252,7 +221,8 @@ async function burndownFor(sprint: SprintDoc, doneIds: Set<string>): Promise<Spr
     .find({
       entityType: 'task',
       entityId: { $in: tasks.map((task) => task._id) },
-      action: { $in: ['task.sprint_changed', 'task.status_changed'] },
+      // Sprint moves, status moves and story point changes (task.updated rows are filtered by field below).
+      action: { $in: ['task.sprint_changed', 'task.status_changed', 'task.updated'] },
     })
     .sort({ at: 1 })
     .toArray();
@@ -261,15 +231,13 @@ async function burndownFor(sprint: SprintDoc, doneIds: Set<string>): Promise<Spr
     const key = event.entityId.toHexString();
     eventsByTask.set(key, [...(eventsByTask.get(key) ?? []), event]);
   }
-  const timelines = tasks.map((task) => ({
-    points: task.storyPoints ?? 0,
-    ...timeline(task, eventsByTask.get(task._id.toHexString()) ?? [], sprintId),
-  }));
+  // Each item's sprint, status and story points at any moment, so re-estimating later doesn't redraw the past.
+  const timelines = tasks.map((task) => taskTimeline(task, eventsByTask.get(task._id.toHexString()) ?? [], sprintId));
   const scopeAt = (at: Date) => timelines.filter((item) => item.inSprint(at));
   const remainingAt = (at: Date) =>
     scopeAt(at)
       .filter((item) => !doneIds.has(item.statusAt(at) ?? ''))
-      .reduce((total, item) => total + item.points, 0);
+      .reduce((total, item) => total + item.pointsAt(at), 0);
 
   // Moments: the start, then the end of each calendar day. Future days have no actual value.
   const firstDay = start.toISOString().slice(0, 10);
@@ -319,8 +287,8 @@ async function burndownFor(sprint: SprintDoc, doneIds: Set<string>): Promise<Spr
 
   const scopeNow = scopeAt(cutoff);
   const remainingPoints = remainingAt(cutoff);
-  const scopePoints = scopeNow.reduce((total, item) => total + item.points, 0);
-  const startScope = scopeAt(startMoment).reduce((total, item) => total + item.points, 0);
+  const scopePoints = scopeNow.reduce((total, item) => total + item.pointsAt(cutoff), 0);
+  const startScope = scopeAt(startMoment).reduce((total, item) => total + item.pointsAt(startMoment), 0);
 
   return {
     kind: 'burndown',

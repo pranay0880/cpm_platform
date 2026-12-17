@@ -1,6 +1,7 @@
 import 'server-only';
 import type { ObjectId } from 'mongodb';
 import { getDb } from '@/lib/db/mongo';
+import { inTransaction } from '@/lib/db/transaction';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, CommentDoc, ProjectDoc, TaskApproval, TaskDoc } from '@/lib/db/types';
 import type { SessionUser } from '@/lib/auth/session';
@@ -113,50 +114,62 @@ export async function decideApproval(input: {
   };
   // Approving into another approval step starts that step, requested by this approver.
   const nextStep = decision === 'approve' && target.id !== current.id && target.requiresApproval;
-  const approval = nextStep
-    ? (approvalOnMove(task, project, current.id, target.id, user.id, now) ?? decided)
-    : decided;
+  const approval = nextStep ? (approvalOnMove(task, project, current.id, target.id, user.id, now) ?? decided) : decided;
 
-  // Guarded by the current status, so two approvers deciding at once can't both win.
-  const result = await tasks.updateOne(
-    { _id: task._id, statusId: current.id },
-    { $set: { statusId: target.id, approval, updatedAt: now } },
-  );
-  if (result.matchedCount === 0) {
-    return 'Someone else changed this ticket. Reload and try again.';
-  }
-
-  const activity = db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity);
-  await activity.insertOne({
-    actorId: user.id,
-    action: decision === 'approve' ? 'task.approved' : 'task.rejected',
-    entityType: 'task',
-    entityId: task._id,
-    projectId: task.projectId,
-    before: { statusId: current.id },
-    after: { statusId: target.id, comment },
-    at: now,
+  // Guarded by the current status, so two approvers deciding at once can't both win. The move, its audit rows
+  // and the decision comment are saved together.
+  const saved = await inTransaction(async (session, tx) => {
+    const result = await tx
+      .collection<TaskDoc>(COLLECTIONS.tasks)
+      .updateOne(
+        { _id: task._id, statusId: current.id },
+        { $set: { statusId: target.id, approval, updatedAt: now } },
+        { session },
+      );
+    if (result.matchedCount === 0) {
+      return false;
+    }
+    const rows: Omit<ActivityDoc, '_id'>[] = [
+      {
+        actorId: user.id,
+        action: decision === 'approve' ? 'task.approved' : 'task.rejected',
+        entityType: 'task',
+        entityId: task._id,
+        projectId: task.projectId,
+        before: { statusId: current.id },
+        after: { statusId: target.id, comment },
+        at: now,
+      },
+    ];
+    if (target.id !== current.id) {
+      // Reports (burndown, progress) read status moves from these entries.
+      rows.push({
+        actorId: user.id,
+        action: 'task.status_changed',
+        entityType: 'task',
+        entityId: task._id,
+        projectId: task.projectId,
+        before: { statusId: current.id },
+        after: { statusId: target.id },
+        at: now,
+      });
+    }
+    await tx.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertMany(rows, { session });
+    if (comment) {
+      await tx.collection<Omit<CommentDoc, '_id'>>(COLLECTIONS.comments).insertOne(
+        {
+          taskId: task._id,
+          authorId: user.id,
+          body: `${decision === 'approve' ? 'Approved' : 'Rejected'}: ${comment}`,
+          createdAt: now,
+        },
+        { session },
+      );
+    }
+    return true;
   });
-  if (target.id !== current.id) {
-    // Reports (burndown, progress) read status moves from these entries.
-    await activity.insertOne({
-      actorId: user.id,
-      action: 'task.status_changed',
-      entityType: 'task',
-      entityId: task._id,
-      projectId: task.projectId,
-      before: { statusId: current.id },
-      after: { statusId: target.id },
-      at: now,
-    });
-  }
-  if (comment) {
-    await db.collection<Omit<CommentDoc, '_id'>>(COLLECTIONS.comments).insertOne({
-      taskId: task._id,
-      authorId: user.id,
-      body: `${decision === 'approve' ? 'Approved' : 'Rejected'}: ${comment}`,
-      createdAt: now,
-    });
+  if (!saved) {
+    return 'Someone else changed this ticket. Reload and try again.';
   }
 
   await notify({

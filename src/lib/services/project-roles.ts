@@ -2,6 +2,7 @@ import 'server-only';
 import { cache } from 'react';
 import type { ObjectId } from 'mongodb';
 import { getDb } from '@/lib/db/mongo';
+import { inTransaction } from '@/lib/db/transaction';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, ProjectDoc } from '@/lib/db/types';
 import { listActivePeople, type Person } from '@/lib/authx/directory';
@@ -53,19 +54,23 @@ export async function setProjectScrumMasters(input: {
     return next;
   }
   const now = new Date();
-  const db = await getDb();
-  await db
-    .collection<ProjectDoc>(COLLECTIONS.projects)
-    .updateOne({ _id: input.project._id }, { $set: { scrumMasterIds: next, updatedAt: now } });
-  await db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne({
-    actorId: input.actorId,
-    action: 'project.scrum_masters_changed',
-    entityType: 'project',
-    entityId: input.project._id,
-    projectId: input.project._id,
-    before: { scrumMasterIds: before },
-    after: { scrumMasterIds: next },
-    at: now,
+  await inTransaction(async (session, db) => {
+    await db
+      .collection<ProjectDoc>(COLLECTIONS.projects)
+      .updateOne({ _id: input.project._id }, { $set: { scrumMasterIds: next, updatedAt: now } }, { session });
+    await db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne(
+      {
+        actorId: input.actorId,
+        action: 'project.scrum_masters_changed',
+        entityType: 'project',
+        entityId: input.project._id,
+        projectId: input.project._id,
+        before: { scrumMasterIds: before },
+        after: { scrumMasterIds: next },
+        at: now,
+      },
+      { session },
+    );
   });
   return next;
 }

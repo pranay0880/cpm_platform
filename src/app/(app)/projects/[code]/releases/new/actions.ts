@@ -7,6 +7,7 @@ import { requireUser } from '@/lib/auth/dal';
 import { canManageReleases } from '@/lib/auth/permissions';
 import { getProjectRoles } from '@/lib/services/project-roles';
 import { getDb } from '@/lib/db/mongo';
+import { inTransaction } from '@/lib/db/transaction';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, ProjectDoc, ReleaseDoc } from '@/lib/db/types';
 import type { CreateState } from '@/app/(app)/create/actions';
@@ -75,19 +76,39 @@ export async function createRelease(
       const latest = await releases.find({ projectId: project._id }).sort({ number: -1 }).limit(1).next();
       releaseNumber = (latest?.number ?? 0) + 1;
       const now = new Date();
+      const number = releaseNumber;
       try {
-        const inserted = await releases.insertOne({
-          projectId: project._id,
-          number: releaseNumber,
-          name: input.name,
-          description: input.description,
-          startDate: input.startDate,
-          targetDate: input.targetDate,
-          state: 'planned',
-          createdAt: now,
-          updatedAt: now,
+        // The release and its audit row are saved together.
+        insertedId = await inTransaction(async (session, tx) => {
+          const inserted = await tx.collection<Omit<ReleaseDoc, '_id'>>(COLLECTIONS.releases).insertOne(
+            {
+              projectId: project._id,
+              number,
+              name: input.name,
+              description: input.description,
+              startDate: input.startDate,
+              targetDate: input.targetDate,
+              state: 'planned',
+              createdAt: now,
+              updatedAt: now,
+            },
+            { session },
+          );
+          await tx.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne(
+            {
+              actorId: user.id,
+              action: 'release.created',
+              entityType: 'release',
+              entityId: inserted.insertedId,
+              projectId: project._id,
+              before: null,
+              after: { number, name: input.name },
+              at: now,
+            },
+            { session },
+          );
+          return inserted.insertedId;
         });
-        insertedId = inserted.insertedId;
       } catch (cause) {
         if (!(cause instanceof MongoServerError && cause.code === DUPLICATE_KEY)) {
           throw cause;
@@ -97,17 +118,6 @@ export async function createRelease(
     if (!insertedId) {
       return { error: 'Someone else created a release at the same moment. Please try again.', values };
     }
-
-    await db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne({
-      actorId: user.id,
-      action: 'release.created',
-      entityType: 'release',
-      entityId: insertedId,
-      projectId: project._id,
-      before: null,
-      after: { number: releaseNumber, name: input.name },
-      at: new Date(),
-    });
   } catch (cause) {
     console.error('createRelease failed', cause);
     return { error: 'Something went wrong. Please try again.', values };

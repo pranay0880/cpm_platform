@@ -15,6 +15,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except the login page, the scheduled job (checks its own secret), Next internals and static files.
+  // Everything except the login page, the scheduled job (checks CRON_SECRET when set), Next internals and static files.
   matcher: ['/((?!login|api/cron|_next/static|_next/image|favicon\\.ico|.*\\.(?:svg|png|jpg|ico)$).*)'],
 };

@@ -117,7 +117,7 @@ The assignee **cannot**: move a story, bug, spike or task to Done (§2.1), chang
 
 ### 2.3 How permissions are enforced
 
-- **One authorization function** decides everything: `can(user, action, resource) → boolean` in `src/lib/auth/permissions.ts`. It is the single source of truth, it is unit-tested against the matrix above, and every server action and route handler calls it.
+- **One authorization function** decides everything: `can(user, action, resource) → boolean` in `src/lib/auth/permissions.ts`. It is the single source of truth, and every server action and route handler calls it. (No automated tests: by decision, 2026-12-17.)
 - **Hidden in the UI isn't the same as forbidden.** The UI hides controls the user can't use, but the server always checks again.
 - **`proxy.ts`** (Next 16's replacement for `middleware.ts`) only does a fast, optimistic check: is there a session cookie at all? If not, it redirects to `/login`. Real checks happen on the server close to the data (a small data access layer), because per the Next docs Proxy should not rely on shared modules or database calls.
 - A denied action calls Next's `forbidden()` and shows a 403 page. A missing session calls `unauthorized()`.
@@ -271,7 +271,7 @@ Indexes: `{ key: 1 }` unique; `{ projectId: 1, statusId: 1, order: 1 }`; `{ assi
 { _id, actorId, action: 'task.status_changed' | 'task.approved' | 'task.rejected' | 'project.scrum_masters_changed' | 'project.workflow_changed' | ...,
   entityType, entityId, projectId?, before?, after?, at }
 ```
-Every write goes through the same service layer, and that layer writes an `activity` row **in the same transaction** as the change (MongoDB transactions need a replica set; Atlas has one). The audit log also feeds the task history tab.
+Every write goes through the same service layer, and that layer writes an `activity` row **in the same transaction** as the change (`inTransaction` in `src/lib/db/transaction.ts`; MongoDB transactions need a replica set, which Atlas has). Notifications, emails and Teams posts are sent after the transaction commits. Attachments are the exception: GridFS files can't join a transaction, so their audit row is written just after the upload. The audit log also feeds the task history tab.
 
 ### `notifications` (as built)
 ```ts
@@ -443,7 +443,7 @@ Each project can post its updates to one Teams channel, through a **Teams Workfl
 
 - **What is emailed, instantly:** assigned to you, @mentioned, needs your approval, rejected, ready to close, due today or tomorrow, overdue (`EMAILED_TYPES` in `src/lib/email/notification-template.ts`). Comments, status changes, sprint and poker notices stay in the bell only. The email goes to the same people as the bell notification, so the actor never gets one about their own action.
 - **Turning it off:** each person has "Email me about important notifications" on their own profile (`userSettings.emailNotifications`, on unless switched off). The footer of every email links there.
-- **Daily reminders:** due-date and sprint reminders used to be created only when the person opened the app. A Vercel Cron Job (`/api/cron/reminders`, about 9:00 IST; no secret: extra calls send nothing twice) now creates them for everyone each morning, so the emails arrive before people open the app. Each reminder is still created once per item per day, so nothing is sent twice.
+- **Daily reminders:** due-date and sprint reminders used to be created only when the person opened the app. A Vercel Cron Job (`/api/cron/reminders`, about 9:00 IST; optionally protected by `CRON_SECRET`, which Vercel sends as a bearer token; without it, extra calls send nothing twice) now creates them for everyone each morning, so the emails arrive before people open the app. Each reminder is still created once per item per day, so nothing is sent twice.
 - **Sending:** SMTP via nodemailer (`src/lib/email/mailer.ts`), with the same settings names as AAPMOR's other internal apps (`SMTP_HOST`, `SMTP_PORT`, `SMTP_MAIL`, `SMTP_PASSWORD`, `EMAIL_FROM`). Currently a Gmail account. Emails go out after the response (`after()`), one connection per batch; failures are logged (subject only) and never affect the change. Best-effort: no retries or queue. Without SMTP settings nothing is sent.
 - **Content:** subject `[CPM] Assigned to you: P1-0004 Title`, a one-line summary, the ticket, the comment excerpt for mentions, and an **Open in Project Hub** button (links use `APP_URL`, else Vercel's production domain). Plain HTML with a text version.
 - **Later:** a daily digest of other unread notifications; sending from an aapmor.com address (Microsoft 365 or a verified domain) so emails don't come from a Gmail address.

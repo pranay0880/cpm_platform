@@ -8,6 +8,7 @@ import { canRunPoker } from '@/lib/auth/permissions';
 import { getProjectRoles } from '@/lib/services/project-roles';
 import type { SessionUser } from '@/lib/auth/session';
 import { getDb } from '@/lib/db/mongo';
+import { inTransaction } from '@/lib/db/transaction';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, PokerItem, PokerSessionDoc, TaskDoc } from '@/lib/db/types';
 import { createPokerSession, getPokerVersion, POKER_NO_CHANGE, updatePokerSession } from '@/lib/services/poker';
@@ -232,18 +233,23 @@ export async function acceptEstimate(sessionId: string, points: number): Promise
     // Written before the session is saved; if the save then loses a race it is retried and writes the same value.
     if (task.storyPoints !== parsed.data) {
       const now = new Date();
-      await db
-        .collection<TaskDoc>(COLLECTIONS.tasks)
-        .updateOne({ _id: task._id }, { $set: { storyPoints: parsed.data, updatedAt: now } });
-      await db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne({
-        actorId: user.id,
-        action: 'task.updated',
-        entityType: 'task',
-        entityId: task._id,
-        projectId: task.projectId,
-        before: { storyPoints: task.storyPoints },
-        after: { storyPoints: parsed.data },
-        at: now,
+      await inTransaction(async (txSession, tx) => {
+        await tx
+          .collection<TaskDoc>(COLLECTIONS.tasks)
+          .updateOne({ _id: task._id }, { $set: { storyPoints: parsed.data, updatedAt: now } }, { session: txSession });
+        await tx.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne(
+          {
+            actorId: user.id,
+            action: 'task.updated',
+            entityType: 'task',
+            entityId: task._id,
+            projectId: task.projectId,
+            before: { storyPoints: task.storyPoints },
+            after: { storyPoints: parsed.data },
+            at: now,
+          },
+          { session: txSession },
+        );
       });
     }
     item.state = 'estimated';

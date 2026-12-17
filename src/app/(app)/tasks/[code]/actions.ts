@@ -14,6 +14,7 @@ import {
   REOPEN_LOCKED_MESSAGE,
 } from '@/lib/auth/permissions';
 import { getDb } from '@/lib/db/mongo';
+import { inTransaction } from '@/lib/db/transaction';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, CommentDoc, ProjectDoc, TaskDoc } from '@/lib/db/types';
 import { isActiveAppUser } from '@/lib/authx/directory';
@@ -82,25 +83,36 @@ export async function changeTaskStatus(
 
     const now = new Date();
     const approval = approvalOnMove(task, project, task.statusId, statusId.data, user.id, now);
-    const moved = await db
-      .collection<TaskDoc>(COLLECTIONS.tasks)
-      .updateOne(
-        { _id: task._id, statusId: task.statusId },
-        { $set: { statusId: statusId.data, updatedAt: now, ...(approval ? { approval } : {}) } },
+    // The move and its audit row are saved together, or not at all.
+    const moved = await inTransaction(async (session, tx) => {
+      const result = await tx
+        .collection<TaskDoc>(COLLECTIONS.tasks)
+        .updateOne(
+          { _id: task._id, statusId: task.statusId },
+          { $set: { statusId: statusId.data, updatedAt: now, ...(approval ? { approval } : {}) } },
+          { session },
+        );
+      if (result.matchedCount === 0) {
+        return false;
+      }
+      await tx.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne(
+        {
+          actorId: user.id,
+          action: 'task.status_changed',
+          entityType: 'task',
+          entityId: task._id,
+          projectId: task.projectId,
+          before: { statusId: task.statusId },
+          after: { statusId: statusId.data },
+          at: now,
+        },
+        { session },
       );
-    if (moved.matchedCount === 0) {
+      return true;
+    });
+    if (!moved) {
       return { error: 'Someone else changed this ticket. Reload and try again.' };
     }
-    await db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne({
-      actorId: user.id,
-      action: 'task.status_changed',
-      entityType: 'task',
-      entityId: task._id,
-      projectId: task.projectId,
-      before: { statusId: task.statusId },
-      after: { statusId: statusId.data },
-      at: now,
-    });
     await notifyStatusChange({ actorId: user.id, task, project, statusId: statusId.data });
     announce({
       kind: 'status',
@@ -136,27 +148,29 @@ export async function addComment(
   }
 
   try {
-    const { db, task } = await loadTask(taskCode);
+    const { task } = await loadTask(taskCode);
     if (!task) {
       return { error: 'This task no longer exists.' };
     }
     const authorId = user.id;
     const now = new Date();
-    const inserted = await db.collection<Omit<CommentDoc, '_id'>>(COLLECTIONS.comments).insertOne({
-      taskId: task._id,
-      authorId,
-      body: body.data,
-      createdAt: now,
-    });
-    await db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne({
-      actorId: authorId,
-      action: 'task.commented',
-      entityType: 'task',
-      entityId: task._id,
-      projectId: task.projectId,
-      before: null,
-      after: { commentId: inserted.insertedId },
-      at: now,
+    await inTransaction(async (session, tx) => {
+      const inserted = await tx
+        .collection<Omit<CommentDoc, '_id'>>(COLLECTIONS.comments)
+        .insertOne({ taskId: task._id, authorId, body: body.data, createdAt: now }, { session });
+      await tx.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne(
+        {
+          actorId: authorId,
+          action: 'task.commented',
+          entityType: 'task',
+          entityId: task._id,
+          projectId: task.projectId,
+          before: null,
+          after: { commentId: inserted.insertedId },
+          at: now,
+        },
+        { session },
+      );
     });
 
     // People @mentioned get "mentioned you"; everyone else following the ticket gets "commented on".
@@ -249,18 +263,23 @@ export async function updateTaskField(
       return {};
     }
     const now = new Date();
-    await db
-      .collection<TaskDoc>(COLLECTIONS.tasks)
-      .updateOne({ _id: task._id }, { $set: { [field]: parsed.data, updatedAt: now } });
-    await db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne({
-      actorId: user.id,
-      action: 'task.updated',
-      entityType: 'task',
-      entityId: task._id,
-      projectId: task.projectId,
-      before: { [field]: before },
-      after: { [field]: parsed.data },
-      at: now,
+    await inTransaction(async (session, tx) => {
+      await tx
+        .collection<TaskDoc>(COLLECTIONS.tasks)
+        .updateOne({ _id: task._id }, { $set: { [field]: parsed.data, updatedAt: now } }, { session });
+      await tx.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne(
+        {
+          actorId: user.id,
+          action: 'task.updated',
+          entityType: 'task',
+          entityId: task._id,
+          projectId: task.projectId,
+          before: { [field]: before },
+          after: { [field]: parsed.data },
+          at: now,
+        },
+        { session },
+      );
     });
     if (field === 'assigneeId') {
       await notifyAssignment({
@@ -326,54 +345,62 @@ export async function addSubtask(
       return { error: 'This task’s project no longer exists.' };
     }
 
-    // Atomic counter: two people adding at once never get the same key.
-    const counted = await projects.findOneAndUpdate(
-      { _id: project._id },
-      { $inc: { taskCounter: 1 } },
-      { returnDocument: 'after' },
-    );
-    const seq = Number(counted?.taskCounter);
-    const taskCode = buildTaskKey(project.projectNumber, seq);
     const firstStatus = [...project.statuses].sort((a, b) => a.order - b.order)[0];
     const creatorId = user.id;
     const now = new Date();
-    const inserted = await db.collection<Omit<TaskDoc, '_id'>>(COLLECTIONS.tasks).insertOne({
-      projectId: project._id,
-      taskCode,
-      seq,
-      type: 'subtask',
-      parentId: parent._id,
-      epicId: null,
-      title: title.data,
-      description: '',
-      statusId: firstStatus?.id ?? 'todo',
-      assigneeId: parent.assigneeId,
-      reporterId: creatorId,
-      watcherIds: [...new Set([creatorId, parent.assigneeId].filter((id): id is string => Boolean(id)))],
-      priority: parent.priority,
-      dueDate: null,
-      releaseId: parent.releaseId ?? null,
-      sprintId: parent.sprintId,
-      storyPoints: null,
-      labels: [],
-      order: seq,
-      createdAt: now,
-      updatedAt: now,
-    });
-    await db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne({
-      actorId: creatorId,
-      action: 'task.subtask_added',
-      entityType: 'task',
-      entityId: inserted.insertedId,
-      projectId: project._id,
-      before: null,
-      after: { taskCode, parent: parent.taskCode },
-      at: now,
+    // Counter, sub-task and audit row in one transaction. The counter is still atomic: two people adding at
+    // once never get the same key.
+    const { taskCode, insertedId } = await inTransaction(async (session, tx) => {
+      const counted = await tx
+        .collection<ProjectDoc>(COLLECTIONS.projects)
+        .findOneAndUpdate({ _id: project._id }, { $inc: { taskCounter: 1 } }, { returnDocument: 'after', session });
+      const seq = Number(counted?.taskCounter);
+      const code = buildTaskKey(project.projectNumber, seq);
+      const inserted = await tx.collection<Omit<TaskDoc, '_id'>>(COLLECTIONS.tasks).insertOne(
+        {
+          projectId: project._id,
+          taskCode: code,
+          seq,
+          type: 'subtask',
+          parentId: parent._id,
+          epicId: null,
+          title: title.data,
+          description: '',
+          statusId: firstStatus?.id ?? 'todo',
+          assigneeId: parent.assigneeId,
+          reporterId: creatorId,
+          watcherIds: [...new Set([creatorId, parent.assigneeId].filter((id): id is string => Boolean(id)))],
+          priority: parent.priority,
+          dueDate: null,
+          releaseId: parent.releaseId ?? null,
+          sprintId: parent.sprintId,
+          storyPoints: null,
+          labels: [],
+          order: seq,
+          createdAt: now,
+          updatedAt: now,
+        },
+        { session },
+      );
+      await tx.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne(
+        {
+          actorId: creatorId,
+          action: 'task.subtask_added',
+          entityType: 'task',
+          entityId: inserted.insertedId,
+          projectId: project._id,
+          before: null,
+          after: { taskCode: code, parent: parent.taskCode },
+          at: now,
+        },
+        { session },
+      );
+      return { taskCode: code, insertedId: inserted.insertedId };
     });
     // The sub-task takes the parent's assignee: tell them, unless they added it themselves.
     await notifyAssignment({
       actorId: creatorId,
-      task: { _id: inserted.insertedId, taskCode, title: title.data, projectId: project._id },
+      task: { _id: insertedId, taskCode, title: title.data, projectId: project._id },
       from: null,
       to: parent.assigneeId ?? null,
     });
