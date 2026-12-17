@@ -76,6 +76,11 @@ export function BoardCardBody({
       </dl>
 
       <div className="mt-2 flex items-center gap-1.5">
+        {card.awaitingApproval && (
+          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">
+            Awaiting approval
+          </span>
+        )}
         <TaskTypeIcon type={card.type} />
         <PriorityIcon priority={card.priority} />
         <span

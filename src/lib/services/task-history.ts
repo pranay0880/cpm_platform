@@ -125,6 +125,11 @@ export async function getTaskHistory(taskId: string, statuses: ProjectStatus[]):
         return { summary: `attached ${String(entry.after?.name ?? 'a file')}` };
       case 'task.attachment_removed':
         return { summary: `removed the attachment ${String(entry.before?.name ?? '')}`.trim() };
+      // The move itself is its own task.status_changed entry; the reason is in the comments.
+      case 'task.approved':
+        return { summary: `approved it in ${statusName(entry.before?.statusId)}` };
+      case 'task.rejected':
+        return { summary: `rejected it in ${statusName(entry.before?.statusId)}` };
       case 'task.subtask_added':
         return { summary: `added sub-task ${String(entry.after?.taskCode ?? '')}`.trim() };
       case 'task.updated': {

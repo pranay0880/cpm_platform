@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth/dal';
 import { canRunPoker } from '@/lib/auth/permissions';
+import { getProjectRoles } from '@/lib/services/project-roles';
 import type { SessionUser } from '@/lib/auth/session';
 import { getDb } from '@/lib/db/mongo';
 import { COLLECTIONS } from '@/lib/db/collections';
@@ -34,8 +35,8 @@ export async function startPokerSession(
   formData: FormData,
 ): Promise<PokerActionState> {
   const user = await requireUser();
-  if (!canRunPoker(user)) {
-    return { error: 'Only a Scrum Master or Manager can start planning poker.' };
+  if (!canRunPoker(user, await getProjectRoles(projectCode))) {
+    return { error: 'Only a Manager or this project’s Scrum Master can start planning poker.' };
   }
   const parsed = startInput.safeParse({
     name: formData.get('name') ?? '',

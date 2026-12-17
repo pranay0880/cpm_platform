@@ -23,6 +23,7 @@ const GLYPHS = {
   personMinus: <path d="M7 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM2.5 13.5a4.5 4.5 0 0 1 8 -2.8M11 11h4" {...stroke} />,
   arrow: <path d="M3 8h9.5M9.5 4.5 13 8l-3.5 3.5" {...stroke} />,
   check: <path d="M3.5 8.5 6.5 11.5 12.5 5" {...stroke} />,
+  cross: <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" {...stroke} />,
   flag: <path d="M4 14V2.5h7.5L10 5.5l1.5 3H4" {...stroke} />,
   cards: <path d="M2.5 4.5 7 3.3l2.4 9-4.5 1.2zM9.5 3.2l4 1.1-2.4 9" {...stroke} />,
   clock: (
@@ -41,6 +42,8 @@ const KIND: Record<NotificationType, { glyph: ReactNode; color: string; label: s
   unassigned: { glyph: GLYPHS.personMinus, color: 'bg-zinc-500', label: 'Unassigned' },
   status_changed: { glyph: GLYPHS.arrow, color: 'bg-violet-600', label: 'Status changed' },
   approval_needed: { glyph: GLYPHS.check, color: 'bg-amber-600', label: 'Approval needed' },
+  approved: { glyph: GLYPHS.check, color: 'bg-green-600', label: 'Approved' },
+  rejected: { glyph: GLYPHS.cross, color: 'bg-red-600', label: 'Rejected' },
   ready_to_close: { glyph: GLYPHS.check, color: 'bg-green-600', label: 'Ready to close' },
   sprint_started: { glyph: GLYPHS.flag, color: 'bg-indigo-600', label: 'Sprint started' },
   sprint_completed: { glyph: GLYPHS.flag, color: 'bg-indigo-600', label: 'Sprint completed' },

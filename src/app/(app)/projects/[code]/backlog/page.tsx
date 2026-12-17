@@ -41,7 +41,7 @@ async function BacklogView({ code }: { code: Promise<string> }) {
       <p className="text-sm text-zinc-700">{data.project.name}</p>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold text-zinc-900">Backlog</h1>
-        {canManageReleases(user) && (
+        {canManageReleases(user, data.project) && (
           <Link
             href={`/projects/${projectCode}/sprints/new`}
             className="rounded-md bg-brand-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2"
@@ -56,7 +56,7 @@ async function BacklogView({ code }: { code: Promise<string> }) {
         <span className="sr-only">Move</span> menu on a row. Sub-tasks move with their parent.
       </p>
       <div className="mt-2">
-        <BacklogList idPrefix={projectCode} sections={toListSections(data, canManageReleases(user))} />
+        <BacklogList idPrefix={projectCode} sections={toListSections(data, canManageReleases(user, data.project))} />
       </div>
     </>
   );

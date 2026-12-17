@@ -2,16 +2,25 @@ import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { requireUser } from '@/lib/auth/dal';
-import { canManageTeamsChannel } from '@/lib/auth/permissions';
-import { getDb } from '@/lib/db/mongo';
-import { COLLECTIONS } from '@/lib/db/collections';
-import type { ProjectDoc } from '@/lib/db/types';
+import { canEditWorkflow, canManageScrumMasters, canManageTeamsChannel } from '@/lib/auth/permissions';
+import { getProjectStatuses } from '@/lib/services/workflow';
+import { canRequireApproval, statusAfterApproval } from '@/lib/tasks/approval';
+import { ApprovalStepsForm } from '@/components/projects/approval-steps-form';
+import { findPeople } from '@/lib/authx/directory';
+import { getProjectRoles, listScrumMasterCandidates } from '@/lib/services/project-roles';
 import { getTeamsChannel, teamsSecretConfigured } from '@/lib/services/teams';
 import { TEAMS_EVENTS } from '@/lib/teams/events';
 import { formatDateTime } from '@/lib/format';
 import { ProjectTabs } from '@/components/projects/project-tabs';
 import { TeamsChannelForm } from '@/components/projects/teams-channel-form';
-import { disconnectTeams, saveTeamsSettings, sendTeamsTestMessage } from './actions';
+import { ScrumMastersForm } from '@/components/projects/scrum-masters-form';
+import {
+  disconnectTeams,
+  saveApprovalSteps,
+  saveScrumMasters,
+  saveTeamsSettings,
+  sendTeamsTestMessage,
+} from './actions';
 
 type Props = PageProps<'/projects/[code]/settings'>;
 
@@ -32,16 +41,24 @@ export default function SettingsPage({ params }: Props) {
 async function SettingsView({ code }: { code: Promise<string> }) {
   const user = await requireUser();
   const projectCode = decodeURIComponent(await code);
-  const project = await (
-    await getDb()
-  )
-    .collection<ProjectDoc>(COLLECTIONS.projects)
-    .findOne({ projectCode, template: { $exists: true } }, { projection: { _id: 1, name: 1 } });
+  const project = await getProjectRoles(projectCode);
   if (!project) {
     notFound();
   }
-  const channel = await getTeamsChannel(project._id);
-  const canManage = canManageTeamsChannel(user);
+  const canChooseScrumMasters = canManageScrumMasters(user);
+  const [channel, scrumMasters, candidates, statuses] = await Promise.all([
+    getTeamsChannel(project._id),
+    findPeople(project.scrumMasterIds),
+    canChooseScrumMasters ? listScrumMasterCandidates() : Promise.resolve([]),
+    getProjectStatuses(project._id),
+  ]);
+  const canEditSteps = canEditWorkflow(user, project);
+  const approvalNames = statuses.filter((status) => status.requiresApproval).map((status) => status.name);
+  const canManage = canManageTeamsChannel(user, project);
+  const listed = project.scrumMasterIds.flatMap((id) => {
+    const person = scrumMasters.get(id);
+    return person ? [person] : [];
+  });
 
   return (
     <>
@@ -49,7 +66,82 @@ async function SettingsView({ code }: { code: Promise<string> }) {
       <h1 className="text-2xl font-semibold text-zinc-900">Settings</h1>
       <ProjectTabs projectCode={projectCode} active="settings" />
 
-      <section aria-labelledby="teams-heading" className="mt-6 max-w-3xl">
+      <section aria-labelledby="scrum-masters-heading" className="mt-6 max-w-3xl">
+        <h2 id="scrum-masters-heading" className="text-base font-semibold text-zinc-900">
+          Scrum Masters
+        </h2>
+        <p className="mt-1 text-sm text-zinc-700">
+          Scrum Masters run this project: they create releases and sprints, start and complete sprints, close work
+          (move it to Done), run planning poker and set up the Teams channel. Their dashboard shows this project.
+          Managers can do all of this in every project.
+        </p>
+        <p className="mt-3 text-sm text-zinc-900">
+          {listed.length > 0 ? (
+            <>
+              <span className="font-medium">Now:</span> {listed.map((person) => person.name).join(', ')}
+            </>
+          ) : (
+            'No Scrum Master yet. Until one is chosen, only Managers can run this project’s sprints.'
+          )}
+        </p>
+        {canChooseScrumMasters ? (
+          <div className="mt-4">
+            <ScrumMastersForm
+              key={project.scrumMasterIds.join(',')}
+              candidates={candidates.map((person) => ({
+                id: person.id,
+                name: person.name,
+                hint: person.jobTitle ?? person.team,
+              }))}
+              selectedIds={project.scrumMasterIds}
+              action={saveScrumMasters.bind(null, projectCode)}
+            />
+          </div>
+        ) : (
+          <p className="mt-2 text-sm text-zinc-700">Only a Manager can change this.</p>
+        )}
+      </section>
+
+      <section aria-labelledby="workflow-heading" className="mt-10 max-w-3xl">
+        <h2 id="workflow-heading" className="text-base font-semibold text-zinc-900">
+          Workflow and approvals
+        </h2>
+        <p className="mt-1 text-sm text-zinc-700">
+          Mark a status as <span className="font-medium">requires approval</span> when work must be signed off before
+          it moves on, for example In Review, budget sign-off or policy review. A ticket moved into it waits there:
+          a Manager or the project’s Scrum Master approves it (it moves to the next status) or rejects it with a
+          comment (it goes back to where it came from). The person who sent it can’t approve it themselves. Approvers
+          are notified and see it in Approvals.
+        </p>
+        {canEditSteps ? (
+          <div className="mt-4">
+            <ApprovalStepsForm
+              key={approvalNames.join(',')}
+              statuses={statuses.map((status) => ({
+                id: status.id,
+                name: status.name,
+                requiresApproval: status.requiresApproval,
+                disabledReason: canRequireApproval(statuses, status.id)
+                  ? null
+                  : status.category === 'done'
+                    ? 'Done statuses can’t require approval: approval comes before work is closed.'
+                    : 'New tickets start here, so it can’t require approval.',
+                approveTo: statusAfterApproval(statuses, status.id)?.name ?? null,
+              }))}
+              action={saveApprovalSteps.bind(null, projectCode)}
+            />
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-zinc-900">
+            {approvalNames.length > 0
+              ? `Requires approval: ${approvalNames.join(', ')}.`
+              : 'No status requires approval.'}{' '}
+            <span className="text-zinc-700">Only a Manager or this project’s Scrum Master can change this.</span>
+          </p>
+        )}
+      </section>
+
+      <section aria-labelledby="teams-heading" className="mt-10 max-w-3xl">
         <h2 id="teams-heading" className="text-base font-semibold text-zinc-900">
           Microsoft Teams channel
         </h2>
@@ -83,7 +175,7 @@ async function SettingsView({ code }: { code: Promise<string> }) {
                     .join(', ') || 'nothing'
                 }.`
               : ''}{' '}
-            Only a Manager or Scrum Master can change this.
+            Only a Manager or this project’s Scrum Master can change this.
           </p>
         )}
 

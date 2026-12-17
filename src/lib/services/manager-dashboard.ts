@@ -8,6 +8,7 @@ import { peopleById, type PersonRef } from '@/lib/services/tasks';
 import { companyToday } from '@/lib/sprints/next';
 import { sprintTimeLeft, type SprintTimeLeft } from '@/lib/sprints/time-left';
 import type { StatusCategory, TaskType } from '@/lib/tasks/constants';
+import { isAwaitingApproval } from '@/lib/tasks/approval';
 
 const TIME_ZONE = process.env.APP_TIME_ZONE ?? 'Asia/Kolkata';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -160,6 +161,7 @@ export async function getManagerDashboard(now: Date): Promise<ManagerDashboard> 
             dueDate: 1,
             sprintId: 1,
             releaseId: 1,
+            approval: 1,
             updatedAt: 1,
           },
         },
@@ -364,8 +366,14 @@ export async function getManagerDashboard(now: Date): Promise<ManagerDashboard> 
     0,
   );
   const waiting = workItems
-    .filter((task) => statusOf(task)?.requiresApproval)
-    .sort((a, b) => +a.updatedAt - +b.updatedAt);
+    .filter((task) => isAwaitingApproval(task, projectById.get(task.projectId.toHexString())?.statuses ?? []))
+    .map((task) => ({
+      task,
+      since: task.approval?.state === 'pending' && task.approval.statusId === task.statusId
+        ? task.approval.requestedAt
+        : task.updatedAt,
+    }))
+    .sort((a, b) => +a.since - +b.since);
 
   // --- People ---------------------------------------------------------------------------------------------------
   const refs = await peopleById([...open.map((task) => task.assigneeId), ...people.map((person) => person.id)]);
@@ -403,14 +411,14 @@ export async function getManagerDashboard(now: Date): Promise<ManagerDashboard> 
       .sort((a, b) => a.name.localeCompare(b.name)),
     overloadThreshold,
     throughput: { days, completedItems, completedPoints: totalCompleted, startedItems },
-    approvals: waiting.slice(0, LIST_LIMIT).map((task) => ({
+    approvals: waiting.slice(0, LIST_LIMIT).map(({ task, since }) => ({
       taskCode: task.taskCode,
       title: task.title,
       type: task.type,
       projectCode: codeOf(task.projectId),
       status: statusOf(task)?.name ?? '',
       assignee: personOf(task.assigneeId),
-      waitingSince: task.updatedAt,
+      waitingSince: since,
     })),
     approvalStatuses,
   };

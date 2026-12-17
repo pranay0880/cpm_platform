@@ -5,6 +5,7 @@ import { ObjectId, type Db } from 'mongodb';
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth/dal';
 import { canManageReleases } from '@/lib/auth/permissions';
+import { getProjectRoles } from '@/lib/services/project-roles';
 import { getDb } from '@/lib/db/mongo';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, ProjectDoc, SprintDoc, TaskDoc } from '@/lib/db/types';
@@ -85,8 +86,8 @@ export async function startSprint(
   formData: FormData,
 ): Promise<SprintActionState> {
   const user = await requireUser();
-  if (!canManageReleases(user)) {
-    return { error: 'Only Managers and Scrum Masters can start a sprint.' };
+  if (!canManageReleases(user, await getProjectRoles(projectCode))) {
+    return { error: 'Only a Manager or this project’s Scrum Master can start a sprint.' };
   }
   const parsed = startInput.safeParse({
     startDate: formData.get('startDate'),
@@ -190,8 +191,8 @@ export async function completeSprint(
   formData: FormData,
 ): Promise<SprintActionState> {
   const user = await requireUser();
-  if (!canManageReleases(user)) {
-    return { error: 'Only Managers and Scrum Masters can complete a sprint.' };
+  if (!canManageReleases(user, await getProjectRoles(projectCode))) {
+    return { error: 'Only a Manager or this project’s Scrum Master can complete a sprint.' };
   }
   const parsed = completeInput.safeParse({
     target: formData.get('target') ?? BACKLOG,

@@ -8,6 +8,7 @@ import { canCreateProject, canCreateWorkItem } from '@/lib/auth/permissions';
 import { TASK_TYPE_LABELS } from '@/lib/tasks/constants';
 import { CREATABLE_TYPES } from '@/lib/tasks/creatable';
 import { countUnread } from '@/lib/services/notifications';
+import { countApprovalsFor } from '@/lib/services/approvals';
 import { NotificationBell } from '@/components/notifications/notification-bell';
 import { NavMenu } from './nav-menu';
 import { ProfileMenu } from './profile-menu';
@@ -36,6 +37,7 @@ const ICONS = {
   backlog: icon('M3 4h10M3 8h10M3 12h10'),
   sprint: icon('M8 2.5a5.5 5.5 0 1 0 5.5 5.5M8 5v3l2 1.5'),
   projectList: icon('M8 2 14 5 8 8 2 5zM2 8l6 3 6-3M2 11l6 3 6-3'),
+  approvals: icon('M3 8.5 6 11.5 13 4.5M3 14h10'),
 };
 
 /**
@@ -79,6 +81,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     Backlog
                   </SideLink>
                 </li>
+                <ApprovalsLink />
               </ul>
               <SidebarLists />
             </Suspense>
@@ -99,6 +102,33 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </div>
     </SidebarProvider>
+  );
+}
+
+/** Approvals inbox, for the people who approve (Managers and Scrum Masters), with how many wait for them. */
+async function ApprovalsLink() {
+  const user = await requireUser();
+  if (user.role !== 'manager' && user.role !== 'scrum_master') {
+    return null;
+  }
+  const waiting = await countApprovalsFor(user).catch(() => 0);
+  return (
+    <li>
+      <SideLink
+        href="/approvals"
+        icon={ICONS.approvals}
+        trailing={
+          waiting > 0 ? (
+            <>
+              {waiting}
+              <span className="sr-only"> waiting</span>
+            </>
+          ) : undefined
+        }
+      >
+        Approvals
+      </SideLink>
+    </li>
   );
 }
 

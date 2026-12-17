@@ -149,6 +149,10 @@ function noteFor(doc: NotificationDoc): string | null {
       return `→ ${detail}`;
     case 'approval_needed':
       return `→ ${detail} · needs your approval`;
+    case 'approved':
+      return detail ? `Approved · → ${detail}` : 'Approved';
+    case 'rejected':
+      return detail ? `Rejected · back to ${detail}` : 'Rejected';
     case 'ready_to_close':
       return 'All sub-tasks done · ready to close';
     case 'sprint_started':
@@ -236,7 +240,7 @@ export async function notifyAssignment(input: {
 /**
  * After a task moves to another status:
  * - "→ <status>" to its reporter, assignee and watchers;
- * - if the new status requires approval, "needs your approval" to every active Manager instead;
+ * - if the new status requires approval, "needs your approval" to the project's approvers instead (approversOf);
  * - if it was the last open sub-task of its parent, "ready to close" to the people who may close the
  *   parent (canMoveToDone): the project's Scrum Masters, or every active Manager when it has none.
  */
@@ -255,17 +259,7 @@ export async function notifyStatusChange(input: {
   try {
     let approvers = new Set<string>();
     if (status.requiresApproval) {
-      approvers = new Set(
-        (await listActivePeople()).filter((person) => person.role === 'manager').map((person) => person.id),
-      );
-      await notify({
-        type: 'approval_needed',
-        actorId,
-        recipients: approvers,
-        projectId: task.projectId,
-        task,
-        detail: status.name,
-      });
+      approvers = await notifyApprovalNeeded({ actorId, task, project, statusName: status.name });
     }
     // Approvers already heard about it, with the approval wording.
     await notify({
@@ -285,7 +279,28 @@ export async function notifyStatusChange(input: {
   }
 }
 
-async function notifyIfReadyToClose(
+/** "Needs your approval" to the project's approvers. Returns who they are (the actor excluded by notify()). */
+export async function notifyApprovalNeeded(input: {
+  actorId: string;
+  task: TaskDoc;
+  project: Pick<ProjectDoc, 'scrumMasterIds'>;
+  statusName: string;
+}): Promise<Set<string>> {
+  const { actorId, task, project, statusName } = input;
+  const approvers = new Set(await approversOf(project));
+  await notify({
+    type: 'approval_needed',
+    actorId,
+    recipients: approvers,
+    projectId: task.projectId,
+    task,
+    detail: statusName,
+  });
+  return approvers;
+}
+
+/** After a sub-task reaches Done: "ready to close" to whoever closes its parent, once every sub-task is done. */
+export async function notifyIfReadyToClose(
   actorId: string,
   parentId: ObjectId,
   project: Pick<ProjectDoc, 'statuses' | 'scrumMasterIds'>,
@@ -310,11 +325,30 @@ async function notifyIfReadyToClose(
   });
 }
 
-/** Who may close tickets and complete sprints in a project: its Scrum Masters, or every Manager if it has none. */
+/**
+ * Who can approve tickets in a project (canApprove): every active Manager plus the project's Scrum Masters who
+ * still hold the role.
+ */
+export async function approversOf(project: Pick<ProjectDoc, 'scrumMasterIds'>): Promise<string[]> {
+  const listed = new Set(project.scrumMasterIds ?? []);
+  return (await listActivePeople())
+    .filter((person) => person.role === 'manager' || (person.role === 'scrum_master' && listed.has(person.id)))
+    .map((person) => person.id);
+}
+
+/**
+ * Who is told to close tickets and complete sprints in a project: its Scrum Masters (only those who still hold
+ * the role, as runsProject requires), or every Manager if it has none.
+ */
 async function closersOf(project: Pick<ProjectDoc, 'scrumMasterIds'>): Promise<string[]> {
-  return project.scrumMasterIds.length > 0
-    ? project.scrumMasterIds
-    : (await listActivePeople()).filter((person) => person.role === 'manager').map((person) => person.id);
+  const people = await listActivePeople();
+  const listed = new Set(project.scrumMasterIds ?? []);
+  const scrumMasters = people
+    .filter((person) => person.role === 'scrum_master' && listed.has(person.id))
+    .map((person) => person.id);
+  return scrumMasters.length > 0
+    ? scrumMasters
+    : people.filter((person) => person.role === 'manager').map((person) => person.id);
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

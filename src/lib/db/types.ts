@@ -83,10 +83,31 @@ export interface TaskDoc {
   acceptanceCriteria?: string;
   /** People who get updates about this item (reporter, assignee, commenters). Older documents have none. */
   watcherIds?: PersonId[];
+  /** The latest approval step (docs/design.md §4.2). Missing on tickets that never entered an approval status. */
+  approval?: TaskApproval;
   labels: string[];
   order: number;
   createdAt: Date;
   updatedAt: Date;
+}
+
+/**
+ * Approval of a ticket in a status marked `requiresApproval`. Set to pending when it moves into such a status;
+ * Approve moves it on, Reject (with a required comment) sends it back to `returnStatusId`.
+ */
+export interface TaskApproval {
+  state: 'pending' | 'approved' | 'rejected';
+  /** The approval status this decision is about. */
+  statusId: string;
+  /** Who moved it into the approval status; they can't approve it themselves. */
+  requestedBy: PersonId;
+  requestedAt: Date;
+  /** Where Reject sends it: the status it came from. */
+  returnStatusId: string | null;
+  decidedBy: PersonId | null;
+  decidedAt: Date | null;
+  /** Required on reject, optional on approve. */
+  comment: string | null;
 }
 
 export interface CommentDoc {
@@ -107,6 +128,7 @@ export interface ActivityDoc {
     | 'task.sprint_changed'
     | 'task.created'
     | 'project.created'
+    | 'project.scrum_masters_changed'
     | 'release.created'
     | 'task.updated'
     | 'task.subtask_added'
@@ -114,7 +136,10 @@ export interface ActivityDoc {
     | 'sprint.started'
     | 'sprint.completed'
     | 'task.attachment_added'
-    | 'task.attachment_removed';
+    | 'task.attachment_removed'
+    | 'task.approved'
+    | 'task.rejected'
+    | 'project.workflow_changed';
   entityType: 'task' | 'project' | 'release' | 'sprint';
   entityId: ObjectId;
   projectId: ObjectId;
@@ -170,6 +195,8 @@ export type NotificationType =
   | 'unassigned'
   | 'status_changed'
   | 'approval_needed'
+  | 'approved'
+  | 'rejected'
   | 'ready_to_close'
   | 'sprint_started'
   | 'sprint_completed'

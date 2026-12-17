@@ -9,7 +9,9 @@ import {
   canCommentOnTask,
   canEditTask,
   canMoveToDone,
+  canReopen,
   DONE_LOCKED_MESSAGE,
+  REOPEN_LOCKED_MESSAGE,
 } from '@/lib/auth/permissions';
 import { getDb } from '@/lib/db/mongo';
 import { COLLECTIONS } from '@/lib/db/collections';
@@ -20,6 +22,8 @@ import { EDIT_VALUE, EDITABLE_FIELDS, type EditableField } from '@/lib/tasks/edi
 import { commentExcerpt, mentionedIds } from '@/lib/mentions';
 import { audienceOf, notify, notifyAssignment, notifyStatusChange, watchTask } from '@/lib/services/notifications';
 import { announce } from '@/lib/services/teams';
+import { approvalOnMove, decideApproval, type ApprovalDecision } from '@/lib/services/approvals';
+import { AWAITING_APPROVAL_MESSAGE, isAwaitingApproval } from '@/lib/tasks/approval';
 
 export interface ActionState {
   error?: string;
@@ -61,17 +65,32 @@ export async function changeTaskStatus(
     if (!project || !target) {
       return { error: 'That status is not part of this project’s workflow.' };
     }
-    if (target.category === 'done' && !canMoveToDone(user, task)) {
+    const current = project.statuses.find((status) => status.id === task.statusId);
+    if (current?.category === 'done' && target.category !== 'done' && !canReopen(user, task, project)) {
+      return { error: REOPEN_LOCKED_MESSAGE };
+    }
+    if (target.category === 'done' && !canMoveToDone(user, task, project)) {
       return { error: DONE_LOCKED_MESSAGE };
     }
     if (task.statusId === statusId.data) {
       return {};
     }
+    // Waiting for approval: only Approve or Reject moves it on (§4.2).
+    if (isAwaitingApproval(task, project.statuses)) {
+      return { error: AWAITING_APPROVAL_MESSAGE };
+    }
 
     const now = new Date();
-    await db
+    const approval = approvalOnMove(task, project, task.statusId, statusId.data, user.id, now);
+    const moved = await db
       .collection<TaskDoc>(COLLECTIONS.tasks)
-      .updateOne({ _id: task._id }, { $set: { statusId: statusId.data, updatedAt: now } });
+      .updateOne(
+        { _id: task._id, statusId: task.statusId },
+        { $set: { statusId: statusId.data, updatedAt: now, ...(approval ? { approval } : {}) } },
+      );
+    if (moved.matchedCount === 0) {
+      return { error: 'Someone else changed this ticket. Reload and try again.' };
+    }
     await db.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne({
       actorId: user.id,
       action: 'task.status_changed',
@@ -370,6 +389,39 @@ export async function addSubtask(
     return { error: GENERIC_ERROR };
   }
 
+  refresh();
+  return {};
+}
+
+const decisionComment = z.string().trim().max(MAX_COMMENT_LENGTH, `Use at most ${MAX_COMMENT_LENGTH} characters.`);
+
+/**
+ * Approve or reject a ticket waiting for approval (§4.2). Bound in the page: decideTaskApproval.bind(null, taskCode,
+ * 'approve' | 'reject'). The form sends `comment`, required to reject.
+ */
+export async function decideTaskApproval(
+  taskCode: string,
+  decision: ApprovalDecision,
+  _prev: ActionState | undefined,
+  formData: FormData,
+): Promise<ActionState> {
+  const user = await requireUser();
+  if (decision !== 'approve' && decision !== 'reject') {
+    return { error: GENERIC_ERROR };
+  }
+  const comment = decisionComment.safeParse(formData.get('comment') ?? '');
+  if (!comment.success) {
+    return { error: comment.error.issues[0]?.message ?? 'Check the comment.' };
+  }
+  try {
+    const error = await decideApproval({ user, taskCode, decision, comment: comment.data || null });
+    if (error) {
+      return { error };
+    }
+  } catch (cause) {
+    console.error('decideTaskApproval failed', cause);
+    return { error: GENERIC_ERROR };
+  }
   refresh();
   return {};
 }

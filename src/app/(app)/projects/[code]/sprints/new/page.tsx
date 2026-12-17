@@ -43,8 +43,8 @@ async function NewSprint({ code }: { code: Promise<string> }) {
         </Link>
       </nav>
       <h1 className="text-2xl font-semibold text-zinc-900">Create sprint</h1>
-      {!canManageReleases(user) ? (
-        <p className="mt-4 text-sm text-zinc-800">Only Managers and Scrum Masters can create sprints.</p>
+      {!canManageReleases(user, data.project) ? (
+        <p className="mt-4 text-sm text-zinc-800">Only a Manager or this project’s Scrum Master can create sprints.</p>
       ) : open.length === 0 ? (
         <p className="mt-4 text-sm text-zinc-800">
           A sprint belongs to a release, and this project has no open release.{' '}

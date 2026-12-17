@@ -2,10 +2,9 @@
 
 import { refresh } from 'next/cache';
 import { requireUser } from '@/lib/auth/dal';
-import { canManageTeamsChannel } from '@/lib/auth/permissions';
-import { getDb } from '@/lib/db/mongo';
-import { COLLECTIONS } from '@/lib/db/collections';
-import type { ProjectDoc } from '@/lib/db/types';
+import { canEditWorkflow, canManageScrumMasters, canManageTeamsChannel } from '@/lib/auth/permissions';
+import { setApprovalStatuses } from '@/lib/services/workflow';
+import { getProjectRoles, setProjectScrumMasters } from '@/lib/services/project-roles';
 import { disconnectTeamsChannel, saveTeamsChannel, sendTeamsTest } from '@/lib/services/teams';
 import { checkWebhookUrl } from '@/lib/teams/webhook-url';
 import { isTeamsEventKey } from '@/lib/teams/events';
@@ -17,13 +16,8 @@ export interface TeamsActionState {
 }
 
 const GENERIC_ERROR = 'Something went wrong. Please try again.';
-const NOT_ALLOWED = 'Only a Manager or Scrum Master can change the Teams channel.';
-
-async function loadProject(projectCode: string) {
-  return (await getDb())
-    .collection<ProjectDoc>(COLLECTIONS.projects)
-    .findOne({ projectCode, template: { $exists: true } }, { projection: { _id: 1, projectCode: 1, name: 1 } });
-}
+const NOT_ALLOWED = 'Only a Manager or this project’s Scrum Master can change the Teams channel.';
+const GONE = 'This project no longer exists.';
 
 /** Bound to the project code: saveTeamsSettings.bind(null, projectCode). */
 export async function saveTeamsSettings(
@@ -32,7 +26,11 @@ export async function saveTeamsSettings(
   formData: FormData,
 ): Promise<TeamsActionState> {
   const user = await requireUser();
-  if (!canManageTeamsChannel(user)) {
+  const project = await getProjectRoles(projectCode);
+  if (!project) {
+    return { error: GONE };
+  }
+  if (!canManageTeamsChannel(user, project)) {
     return { error: NOT_ALLOWED };
   }
   const rawUrl = String(formData.get('webhook') ?? '').trim();
@@ -49,10 +47,6 @@ export async function saveTeamsSettings(
   const events = [...new Set(formData.getAll('event').map(String))].filter(isTeamsEventKey);
 
   try {
-    const project = await loadProject(projectCode);
-    if (!project) {
-      return { error: 'This project no longer exists.' };
-    }
     const error = await saveTeamsChannel({
       projectId: project._id,
       actorId: user.id,
@@ -74,14 +68,14 @@ export async function saveTeamsSettings(
 
 export async function sendTeamsTestMessage(projectCode: string): Promise<TeamsActionState> {
   const user = await requireUser();
-  if (!canManageTeamsChannel(user)) {
+  const project = await getProjectRoles(projectCode);
+  if (!project) {
+    return { error: GONE };
+  }
+  if (!canManageTeamsChannel(user, project)) {
     return { error: NOT_ALLOWED };
   }
   try {
-    const project = await loadProject(projectCode);
-    if (!project) {
-      return { error: 'This project no longer exists.' };
-    }
     const result = await sendTeamsTest(project, user.id);
     refresh();
     return result.ok
@@ -95,14 +89,14 @@ export async function sendTeamsTestMessage(projectCode: string): Promise<TeamsAc
 
 export async function disconnectTeams(projectCode: string): Promise<TeamsActionState> {
   const user = await requireUser();
-  if (!canManageTeamsChannel(user)) {
+  const project = await getProjectRoles(projectCode);
+  if (!project) {
+    return { error: GONE };
+  }
+  if (!canManageTeamsChannel(user, project)) {
     return { error: NOT_ALLOWED };
   }
   try {
-    const project = await loadProject(projectCode);
-    if (!project) {
-      return { error: 'This project no longer exists.' };
-    }
     await disconnectTeamsChannel(project._id);
   } catch (cause) {
     console.error('disconnectTeams failed', cause);
@@ -110,4 +104,76 @@ export async function disconnectTeams(projectCode: string): Promise<TeamsActionS
   }
   refresh();
   return { message: 'Disconnected. Nothing more will be posted to the channel.' };
+}
+
+/**
+ * Replaces the project's Scrum Masters with the ticked people (Managers only, Q11). Only people who hold the
+ * Scrum Master role can be listed. Bound to the project code: saveScrumMasters.bind(null, projectCode).
+ */
+export async function saveScrumMasters(
+  projectCode: string,
+  _prev: TeamsActionState | undefined,
+  formData: FormData,
+): Promise<TeamsActionState> {
+  const user = await requireUser();
+  if (!canManageScrumMasters(user)) {
+    return { error: 'Only a Manager can choose a project’s Scrum Masters.' };
+  }
+  const ids = formData
+    .getAll('scrumMasterId')
+    .map(String)
+    .filter((id) => id.length > 0 && id.length <= 64);
+  try {
+    const project = await getProjectRoles(projectCode);
+    if (!project) {
+      return { error: GONE };
+    }
+    const saved = await setProjectScrumMasters({ project, actorId: user.id, scrumMasterIds: ids });
+    refresh();
+    return {
+      message:
+        saved.length === 0
+          ? 'Saved. This project has no Scrum Master now: only Managers can run its sprints.'
+          : 'Saved.',
+    };
+  } catch (cause) {
+    console.error('saveScrumMasters failed', cause);
+    return { error: GENERIC_ERROR };
+  }
+}
+
+/**
+ * Marks which statuses require approval (§4.2): whoever runs the project. Bound to the project code:
+ * saveApprovalSteps.bind(null, projectCode). The form sends one `approvalStatusId` per ticked status.
+ */
+export async function saveApprovalSteps(
+  projectCode: string,
+  _prev: TeamsActionState | undefined,
+  formData: FormData,
+): Promise<TeamsActionState> {
+  const user = await requireUser();
+  const project = await getProjectRoles(projectCode);
+  if (!project) {
+    return { error: GONE };
+  }
+  if (!canEditWorkflow(user, project)) {
+    return { error: 'Only a Manager or this project’s Scrum Master can change the approval steps.' };
+  }
+  const ids = formData
+    .getAll('approvalStatusId')
+    .map(String)
+    .filter((id) => id.length > 0 && id.length <= 64);
+  try {
+    const saved = await setApprovalStatuses({ projectId: project._id, actorId: user.id, statusIds: ids });
+    refresh();
+    return {
+      message:
+        saved.length === 0
+          ? 'Saved. No status needs approval now.'
+          : 'Saved. Tickets in the marked statuses now wait for approval.',
+    };
+  } catch (cause) {
+    console.error('saveApprovalSteps failed', cause);
+    return { error: GENERIC_ERROR };
+  }
 }

@@ -1,11 +1,12 @@
 import 'server-only';
-import { ObjectId } from 'mongodb';
+import { ObjectId, type Filter } from 'mongodb';
 import { getDb } from '@/lib/db/mongo';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { CommentDoc, ProjectDoc, ProjectStatus, SprintDoc, TaskDoc } from '@/lib/db/types';
 import { findPeople, type Person } from '@/lib/authx/directory';
 import type { UserRole } from '@/lib/auth/roles';
 import { PRIORITY_RANK, type TaskPriority, type TaskType } from '@/lib/tasks/constants';
+import { isAwaitingApproval, statusAfterApproval, statusAfterRejection } from '@/lib/tasks/approval';
 
 export const ASSIGNED_PAGE_SIZE = 10;
 
@@ -104,6 +105,26 @@ export interface RelatedTask {
   assigneeName: string | null;
 }
 
+/** The ticket's approval step, as the task page shows it (docs/design.md §4.2). */
+export interface TaskApprovalView {
+  /** Waiting in an approval status: only Approve or Reject moves it on. */
+  awaiting: boolean;
+  /** Who sent it for approval (null for tickets that were waiting before approvals were recorded). */
+  requestedBy: PersonRef | null;
+  requestedAt: Date | null;
+  /** Status names Approve and Reject lead to; approveTo is null when this is the last status. */
+  approveTo: string | null;
+  rejectTo: string;
+  /** The latest decision, shown after it was made. */
+  lastDecision: {
+    state: 'approved' | 'rejected';
+    by: PersonRef | null;
+    at: Date;
+    statusName: string;
+    comment: string | null;
+  } | null;
+}
+
 export interface TaskDetail {
   id: string;
   taskCode: string;
@@ -119,6 +140,12 @@ export interface TaskDetail {
   labels: string[];
   /** Name of the sprint the task is in, or null for the backlog. */
   sprintName: string | null;
+  /** The sprint's id, or null for the backlog. */
+  sprintId: string | null;
+  /** State of the ticket's sprint; work in a closed sprint stays there. */
+  sprintState: SprintDoc['state'] | null;
+  /** Work items only: the project's open sprints (active first, then planned) the Sprint field can move it to. */
+  sprintOptions: { id: string; name: string; state: SprintDoc['state'] }[];
   createdAt: Date;
   updatedAt: Date;
   assignee: PersonRef | null;
@@ -128,11 +155,13 @@ export interface TaskDetail {
   epic: { id: string; taskCode: string; title: string } | null;
   /** Epics of the same project, for the Epic edit list. */
   epicOptions: { id: string; taskCode: string; title: string }[];
-  project: { name: string; projectCode: string; statuses: ProjectStatus[] };
+  project: { name: string; projectCode: string; statuses: ProjectStatus[]; scrumMasterIds: string[] };
   subtasks: RelatedTask[];
   /** Epics only: the work items grouped under it. */
   epicItems: RelatedTask[];
   comments: { id: string; author: PersonRef | null; body: string; createdAt: Date }[];
+  /** Null when the ticket never met an approval step. */
+  approval: TaskApprovalView | null;
 }
 
 /** AuthX people by EmpId, as the small shape pages need. */
@@ -159,7 +188,12 @@ export async function getTaskDetail(taskCode: string): Promise<TaskDetail | null
     return null;
   }
 
-  const [parent, epic, subtasks, epicItems, comments, projectEpics] = await Promise.all([
+  const isWorkItem = task.type !== 'epic' && task.type !== 'subtask';
+  const sprintFilters: Filter<SprintDoc>[] = [
+    ...(task.sprintId ? [{ _id: task.sprintId }] : []),
+    ...(isWorkItem ? [{ projectId: task.projectId, state: { $in: ['active', 'planned'] as SprintDoc['state'][] } }] : []),
+  ];
+  const [parent, epic, subtasks, epicItems, comments, projectEpics, sprintDocs] = await Promise.all([
     task.parentId ? tasks.findOne({ _id: task.parentId }, { projection: { taskCode: 1, title: 1 } }) : null,
     task.epicId ? tasks.findOne({ _id: task.epicId }, { projection: { taskCode: 1, title: 1 } }) : null,
     tasks.find({ parentId: task._id }).sort({ order: 1, createdAt: 1 }).toArray(),
@@ -171,13 +205,24 @@ export async function getTaskDetail(taskCode: string): Promise<TaskDetail | null
           .find({ projectId: task.projectId, type: 'epic' }, { projection: { taskCode: 1, title: 1 } })
           .sort({ seq: 1 })
           .toArray(),
+    // The ticket's own sprint (any state) and, for work items, the open sprints it can move to.
+    sprintFilters.length === 0
+      ? []
+      : db
+          .collection<SprintDoc>(COLLECTIONS.sprints)
+          .find({ $or: sprintFilters }, { projection: { name: 1, state: 1, startDate: 1, number: 1 } })
+          .sort({ startDate: 1, number: 1 })
+          .toArray(),
   ]);
+  const ownSprint = task.sprintId ? (sprintDocs.find((doc) => doc._id.equals(task.sprintId!)) ?? null) : null;
 
   const people = await peopleById([
     ...(task.assigneeId ? [task.assigneeId] : []),
     task.reporterId,
     ...[...subtasks, ...epicItems].flatMap((related) => (related.assigneeId ? [related.assigneeId] : [])),
     ...comments.map((comment) => comment.authorId),
+    task.approval?.requestedBy,
+    task.approval?.decidedBy,
   ]);
   const statusOf = (statusId: string) => project.statuses.find((status) => status.id === statusId) ?? null;
   const sortedStatuses = [...project.statuses].sort((a, b) => a.order - b.order);
@@ -201,13 +246,15 @@ export async function getTaskDetail(taskCode: string): Promise<TaskDetail | null
     storyPoints: task.storyPoints,
     dueDate: task.dueDate ?? null,
     labels: task.labels,
-    sprintName: task.sprintId
-      ? ((
-          await db
-            .collection<SprintDoc>(COLLECTIONS.sprints)
-            .findOne({ _id: task.sprintId }, { projection: { name: 1 } })
-        )?.name ?? null)
-      : null,
+    sprintName: ownSprint?.name ?? null,
+    sprintId: ownSprint?._id.toHexString() ?? null,
+    sprintState: ownSprint?.state ?? null,
+    sprintOptions: isWorkItem
+      ? sprintDocs
+          .filter((doc) => doc.state === 'active' || doc.state === 'planned')
+          .sort((a, b) => Number(b.state === 'active') - Number(a.state === 'active'))
+          .map((doc) => ({ id: doc._id.toHexString(), name: doc.name, state: doc.state }))
+      : [],
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
     assignee: task.assigneeId ? (people.get(task.assigneeId) ?? null) : null,
@@ -219,7 +266,12 @@ export async function getTaskDetail(taskCode: string): Promise<TaskDetail | null
       taskCode: item.taskCode,
       title: item.title,
     })),
-    project: { name: project.name, projectCode: project.projectCode, statuses: sortedStatuses },
+    project: {
+      name: project.name,
+      projectCode: project.projectCode,
+      statuses: sortedStatuses,
+      scrumMasterIds: project.scrumMasterIds ?? [],
+    },
     subtasks: subtasks.map(toRelated),
     epicItems: epicItems.map(toRelated),
     comments: comments.map((comment) => ({
@@ -228,5 +280,37 @@ export async function getTaskDetail(taskCode: string): Promise<TaskDetail | null
       body: comment.body,
       createdAt: comment.createdAt,
     })),
+    approval: approvalView(task, project.statuses, people),
+  };
+}
+
+function approvalView(
+  task: TaskDoc,
+  statuses: ProjectStatus[],
+  people: Map<string, PersonRef>,
+): TaskApprovalView | null {
+  const awaiting = isAwaitingApproval(task, statuses);
+  const record = task.approval;
+  if (!awaiting && !record) {
+    return null;
+  }
+  const pending = awaiting && record?.state === 'pending' && record.statusId === task.statusId ? record : null;
+  const decided =
+    record && record.state !== 'pending' && record.decidedAt
+      ? {
+          state: record.state,
+          by: record.decidedBy ? (people.get(record.decidedBy) ?? null) : null,
+          at: record.decidedAt,
+          statusName: statuses.find((status) => status.id === record.statusId)?.name ?? 'a removed status',
+          comment: record.comment,
+        }
+      : null;
+  return {
+    awaiting,
+    requestedBy: pending ? (people.get(pending.requestedBy) ?? null) : null,
+    requestedAt: pending?.requestedAt ?? null,
+    approveTo: statusAfterApproval(statuses, task.statusId)?.name ?? null,
+    rejectTo: statusAfterRejection(statuses, task).name,
+    lastDecision: decided,
   };
 }

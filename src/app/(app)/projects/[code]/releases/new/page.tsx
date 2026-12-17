@@ -41,7 +41,7 @@ async function NewRelease({ code }: { code: Promise<string> }) {
         </Link>
       </nav>
       <h1 className="text-2xl font-semibold text-zinc-900">Create release</h1>
-      {canManageReleases(user) ? (
+      {canManageReleases(user, data.project) ? (
         <>
           <p className="mt-1 text-sm text-zinc-700">
             Fields marked <span aria-hidden="true">*</span>
@@ -54,7 +54,7 @@ async function NewRelease({ code }: { code: Promise<string> }) {
           />
         </>
       ) : (
-        <p className="mt-4 text-sm text-zinc-800">Only Managers and Scrum Masters can create releases.</p>
+        <p className="mt-4 text-sm text-zinc-800">Only a Manager or this project’s Scrum Master can create releases.</p>
       )}
     </>
   );

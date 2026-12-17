@@ -32,7 +32,7 @@ export interface BacklogSection {
 }
 
 export interface ProjectBacklog {
-  project: { projectCode: string; name: string };
+  project: { projectCode: string; name: string; scrumMasterIds: string[] };
   sections: BacklogSection[];
 }
 
@@ -121,5 +121,8 @@ export async function getProjectBacklog(projectCode: string): Promise<ProjectBac
     points: sumPoints(backlogRows),
   });
 
-  return { project: { projectCode: project.projectCode, name: project.name }, sections };
+  return {
+    project: { projectCode: project.projectCode, name: project.name, scrumMasterIds: project.scrumMasterIds ?? [] },
+    sections,
+  };
 }

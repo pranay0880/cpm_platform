@@ -6,6 +6,73 @@ import { PriorityIcon, TaskTypeIcon } from '@/components/tasks/task-icons';
 const linkClass =
   'text-brand-800 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 rounded';
 
+const pagerButton =
+  'rounded-md border border-zinc-300 px-2.5 py-1 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700';
+
+/** Page numbers to show: the first, the last, and the current one with a neighbour each side; null marks a gap. */
+function pageWindow(page: number, pageCount: number): (number | null)[] {
+  const wanted = new Set([1, pageCount, page - 1, page, page + 1].filter((n) => n >= 1 && n <= pageCount));
+  const sorted = [...wanted].sort((a, b) => a - b);
+  return sorted.flatMap((n, index) => (index > 0 && n - sorted[index - 1] > 1 ? [null, n] : [n]));
+}
+
+/**
+ * Previous, page numbers and Next. Links keep the scroll position (scroll={false}), so changing pages doesn't jump
+ * back to the top of the dashboard.
+ */
+function Pager({ page, pageCount }: { page: number; pageCount: number }) {
+  const href = (n: number) => (n === 1 ? '/' : `/?page=${n}`);
+  return (
+    <nav aria-label="Assigned to me pages">
+      <ul className="flex flex-wrap items-center gap-1.5">
+        <li>
+          {page > 1 ? (
+            <Link href={href(page - 1)} scroll={false} className={`${pagerButton} text-brand-800 hover:bg-zinc-50`}>
+              Previous<span className="sr-only"> page</span>
+            </Link>
+          ) : (
+            <span aria-disabled="true" className={`${pagerButton} cursor-not-allowed text-zinc-400`}>
+              Previous<span className="sr-only"> page</span>
+            </span>
+          )}
+        </li>
+        {pageWindow(page, pageCount).map((n, index) =>
+          n === null ? (
+            <li key={`gap-${index}`} aria-hidden="true" className="px-1 text-zinc-500">
+              …
+            </li>
+          ) : (
+            <li key={n}>
+              {n === page ? (
+                <span aria-current="page" className="px-1.5 font-semibold">
+                  <span className="sr-only">Page </span>
+                  {n}
+                </span>
+              ) : (
+                <Link href={href(n)} scroll={false} className={`px-1.5 ${linkClass}`}>
+                  <span className="sr-only">Page </span>
+                  {n}
+                </Link>
+              )}
+            </li>
+          ),
+        )}
+        <li>
+          {page < pageCount ? (
+            <Link href={href(page + 1)} scroll={false} className={`${pagerButton} text-brand-800 hover:bg-zinc-50`}>
+              Next<span className="sr-only"> page</span>
+            </Link>
+          ) : (
+            <span aria-disabled="true" className={`${pagerButton} cursor-not-allowed text-zinc-400`}>
+              Next<span className="sr-only"> page</span>
+            </span>
+          )}
+        </li>
+      </ul>
+    </nav>
+  );
+}
+
 /** Open tasks assigned to the signed-in user. Reads the session: render inside <Suspense>. */
 export async function AssignedToMe({ page }: { page: Promise<number> }) {
   const user = await requireUser();
@@ -78,26 +145,7 @@ export async function AssignedToMe({ page }: { page: Promise<number> }) {
           </strong>{' '}
           of {result.total}
         </p>
-        {result.pageCount > 1 && (
-          <nav aria-label="Assigned to me pages">
-            <ul className="flex gap-2">
-              {Array.from({ length: result.pageCount }, (_, index) => index + 1).map((pageNumber) => (
-                <li key={pageNumber}>
-                  {pageNumber === result.page ? (
-                    <span aria-current="page" className="font-semibold">
-                      {pageNumber}
-                    </span>
-                  ) : (
-                    <Link href={`/?page=${pageNumber}`} className={linkClass}>
-                      <span className="sr-only">Page </span>
-                      {pageNumber}
-                    </Link>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </nav>
-        )}
+        {result.pageCount > 1 && <Pager page={result.page} pageCount={result.pageCount} />}
       </div>
     </>
   );

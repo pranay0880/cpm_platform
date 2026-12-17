@@ -27,7 +27,7 @@ export default function CreateProjectPage() {
 async function Gate() {
   const user = await requireUser();
   if (!canCreateProject(user)) {
-    return <p className="mt-4 text-sm text-zinc-800">Only Managers and Scrum Masters can create projects.</p>;
+    return <p className="mt-4 text-sm text-zinc-800">Only Managers can create projects.</p>;
   }
   return <ProjectForm templateLabels={TEMPLATE_LABELS} />;
 }

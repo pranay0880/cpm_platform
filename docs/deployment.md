@@ -88,7 +88,8 @@ Set the production variables for the **Production** environment. If previews sho
 3. Open a board, move a card, and check that History records it.
 4. Upload a small attachment (under 4 MB) and download it again.
 5. Comment with an @mention, and check that the other person's bell shows it within 45 seconds.
-6. As a Scrum Master or Manager, open the dashboard and check that the panels load.
+6. As a Manager, open a project's **Settings** tab and pick its Scrum Masters. Do this for every project right after the first deploy with per-project Scrum Masters (design.md Q11): until a project lists someone, only Managers can run its sprints, close its work and start planning poker there.
+7. As one of those Scrum Masters, open the dashboard and check that the panels show that project. In a project that doesn't list them, Create sprint and the Done column are not offered.
 
 ## Checked before writing this
 

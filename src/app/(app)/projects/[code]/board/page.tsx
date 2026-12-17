@@ -8,7 +8,7 @@ import { getBoard, parseBoardFilters, UNASSIGNED, type BoardFilters } from '@/li
 import { TASK_TYPE_LABELS, TASK_TYPES } from '@/lib/tasks/constants';
 import { BoardDndProvider, DraggableCard, DropColumn } from '@/components/board/board-dnd';
 import { BoardCardBody, PRIORITY_ACCENT } from '@/components/board/board-card-body';
-import { canEditTask, canMoveToDone } from '@/lib/auth/permissions';
+import { canEditTask, canMoveToDone, canReopen } from '@/lib/auth/permissions';
 import { SprintSwitcher } from '@/components/board/sprint-switcher';
 import { TaskSidePanel } from '@/components/board/task-side-panel';
 import { TaskDetail } from '@/components/tasks/task-detail';
@@ -343,8 +343,12 @@ async function BoardView({
                                 key={card.taskCode}
                                 taskCode={card.taskCode}
                                 statusId={column.id}
-                                canMove={laneEditable}
-                                canDone={canMoveToDone(user, card)}
+                                canMove={
+                                  laneEditable &&
+                                  !card.awaitingApproval &&
+                                  (!card.done || canReopen(user, card, board.project))
+                                }
+                                canDone={canMoveToDone(user, card, board.project)}
                                 accentClass={PRIORITY_ACCENT[card.priority]}
                               >
                                 <BoardCardBody

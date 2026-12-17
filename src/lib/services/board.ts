@@ -6,6 +6,7 @@ import { COLLECTIONS } from '@/lib/db/collections';
 import type { ProjectDoc, ProjectStatus, ReleaseDoc, SprintDoc, TaskDoc } from '@/lib/db/types';
 import { findPeople } from '@/lib/authx/directory';
 import { TASK_TYPES, type TaskPriority, type TaskType } from '@/lib/tasks/constants';
+import { isAwaitingApproval } from '@/lib/tasks/approval';
 
 const RECENT_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const UNASSIGNED = 'none';
@@ -39,6 +40,8 @@ export interface BoardCard {
   assigneeId: string | null;
   assigneeAvatar: string | null;
   done: boolean;
+  /** In an approval status without an approval yet: it can't be dragged until approved or rejected. */
+  awaitingApproval: boolean;
 }
 
 export interface BoardLane {
@@ -50,7 +53,7 @@ export interface BoardLane {
 }
 
 export interface Board {
-  project: { name: string; projectCode: string };
+  project: { name: string; projectCode: string; scrumMasterIds: string[] };
   /** Set when the board is filtered to one sprint. */
   sprint: {
     id: string;
@@ -200,6 +203,7 @@ export async function getBoard(projectCode: string, filters: BoardFilters, userI
       assigneeId: lane.key === UNASSIGNED ? null : lane.key,
       assigneeAvatar: lane.key === UNASSIGNED ? null : (avatarById.get(lane.key) ?? null),
       done: doneStatuses.has(task.statusId),
+      awaitingApproval: isAwaitingApproval(task, project.statuses),
     });
   }
 
@@ -217,7 +221,7 @@ export async function getBoard(projectCode: string, filters: BoardFilters, userI
   );
 
   return {
-    project: { name: project.name, projectCode: project.projectCode },
+    project: { name: project.name, projectCode: project.projectCode, scrumMasterIds: project.scrumMasterIds ?? [] },
     sprint: sprint
       ? {
           id: sprint._id.toHexString(),

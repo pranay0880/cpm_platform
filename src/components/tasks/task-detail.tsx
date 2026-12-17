@@ -23,14 +23,35 @@ import { ActivityTabs } from '@/components/tasks/activity-tabs';
 import { AttachmentRemove, AttachmentUpload } from '@/components/tasks/attachments';
 import { FileTypeIcon, fileTypeName } from '@/components/tasks/file-type-icon';
 import { listAttachments, type AttachmentSummary } from '@/lib/services/attachments';
-import { canAssignTask, canDeleteAttachment, canMoveToDone, DONE_LOCKED_MESSAGE } from '@/lib/auth/permissions';
+import {
+  canAssignTask,
+  canDecideApproval,
+  canDeleteAttachment,
+  canMoveTaskBetweenBacklogAndSprint,
+  canMoveToDone,
+  canReopen,
+  DONE_LOCKED_MESSAGE,
+  OWN_APPROVAL_MESSAGE,
+  REOPEN_LOCKED_MESSAGE,
+  runsProject,
+} from '@/lib/auth/permissions';
+import { AWAITING_APPROVAL_MESSAGE } from '@/lib/tasks/approval';
+import { ApprovalDecisionForm } from '@/components/tasks/approval-panel';
+import type { TaskApprovalView } from '@/lib/services/tasks';
 import { AssignToMe } from '@/components/tasks/assign-to-me';
+import { changeTaskSprint } from '@/app/(app)/projects/[code]/backlog/actions';
 import { formatBytes } from '@/lib/attachments/rules';
 import { dueDateInputValue, formatDueDate } from '@/lib/tasks/due-date';
 import { deleteAttachment, uploadAttachment } from '@/app/(app)/tasks/[code]/attachment-actions';
 import type { SessionUser } from '@/lib/auth/session';
 import { getTaskHistory, type HistoryEntry } from '@/lib/services/task-history';
-import { addComment, addSubtask, changeTaskStatus, updateTaskField } from '@/app/(app)/tasks/[code]/actions';
+import {
+  addComment,
+  addSubtask,
+  changeTaskStatus,
+  decideTaskApproval,
+  updateTaskField,
+} from '@/app/(app)/tasks/[code]/actions';
 
 function Section({
   title,
@@ -201,6 +222,71 @@ function HistoryList({ entries }: { entries: HistoryEntry[] }) {
 }
 
 /**
+ * The approval step (§4.2): while waiting, who asked and since when, with Approve / Reject for people who may decide;
+ * afterwards, the latest decision and its comment.
+ */
+function ApprovalSection({
+  approval,
+  canDecide,
+  isApprover,
+  approveAction,
+  rejectAction,
+}: {
+  approval: TaskApprovalView;
+  canDecide: boolean;
+  isApprover: boolean;
+  approveAction: Parameters<typeof ApprovalDecisionForm>[0]['approveAction'];
+  rejectAction: Parameters<typeof ApprovalDecisionForm>[0]['rejectAction'];
+}) {
+  if (approval.awaiting) {
+    return (
+      <section
+        aria-label="Approval"
+        className="mt-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+      >
+        <p>
+          <span className="font-semibold">Waiting for approval</span>
+          {approval.requestedBy ? ` · sent by ${approval.requestedBy.name}` : ''}
+          {approval.requestedAt ? ` on ${formatDateTime(approval.requestedAt)}` : ''}.
+        </p>
+        <p className="mt-0.5 text-xs">
+          A Manager or the project’s Scrum Master approves it
+          {approval.approveTo ? ` (it then moves to ${approval.approveTo})` : ''} or rejects it back to{' '}
+          {approval.rejectTo}. Until then its status can’t be changed.
+        </p>
+        {canDecide ? (
+          <ApprovalDecisionForm
+            approveTo={approval.approveTo}
+            rejectTo={approval.rejectTo}
+            approveAction={approveAction}
+            rejectAction={rejectAction}
+          />
+        ) : isApprover ? (
+          <p className="mt-2 text-xs font-medium">{OWN_APPROVAL_MESSAGE}</p>
+        ) : null}
+      </section>
+    );
+  }
+  const decision = approval.lastDecision;
+  if (!decision) {
+    return null;
+  }
+  const approved = decision.state === 'approved';
+  return (
+    <section
+      aria-label="Approval"
+      className={`mt-4 rounded-md px-4 py-3 text-sm ${approved ? 'bg-green-50 text-green-950' : 'bg-red-50 text-red-950'}`}
+    >
+      <p>
+        <span className="font-semibold">{approved ? 'Approved' : 'Rejected'}</span> in {decision.statusName}
+        {decision.by ? ` by ${decision.by.name}` : ''} on {formatDateTime(decision.at)}.
+      </p>
+      {decision.comment && <p className="mt-1 whitespace-pre-line">“{decision.comment}”</p>}
+    </section>
+  );
+}
+
+/**
  * Everything about one ticket, editable where the user may edit. `page` is the full ticket page;
  * `panel` is the narrower, single-column version in the board's side panel.
  */
@@ -226,6 +312,8 @@ export async function TaskDetail({ code, variant }: { code: Promise<string>; var
   const isWorkItem = task.type !== 'epic' && task.type !== 'subtask';
   const mentionSuggestions = suggestedPeople(user, task.reporter, task.assignee);
   const save = (field: EditableFieldName) => updateTaskField.bind(null, task.taskCode, field);
+  // Done and the user may not reopen it: every other status is locked (§2.1).
+  const reopenLocked = task.status.category === 'done' && !canReopen(user, task, task.project);
 
   return (
     <article>
@@ -274,10 +362,19 @@ export async function TaskDetail({ code, variant }: { code: Promise<string>; var
               statuses={task.project.statuses.map((status) => ({
                 id: status.id,
                 name: status.name,
-                locked: status.category === 'done' && !canMoveToDone(user, task),
+                locked:
+                  Boolean(task.approval?.awaiting) ||
+                  reopenLocked ||
+                  (status.category === 'done' && !canMoveToDone(user, task, task.project)),
               }))}
               action={changeTaskStatus.bind(null, task.taskCode)}
-              lockedReason={DONE_LOCKED_MESSAGE}
+              lockedReason={
+                task.approval?.awaiting
+                  ? AWAITING_APPROVAL_MESSAGE
+                  : reopenLocked
+                    ? REOPEN_LOCKED_MESSAGE
+                    : DONE_LOCKED_MESSAGE
+              }
             />
           ) : (
             <p className="text-sm text-zinc-700">
@@ -289,6 +386,16 @@ export async function TaskDetail({ code, variant }: { code: Promise<string>; var
           )}
         </div>
       </div>
+
+      {task.approval && (
+        <ApprovalSection
+          approval={task.approval}
+          canDecide={canDecideApproval(user, task.project, task.approval.requestedBy ? { requestedBy: task.approval.requestedBy.id } : null)}
+          isApprover={runsProject(user, task.project)}
+          approveAction={decideTaskApproval.bind(null, task.taskCode, 'approve')}
+          rejectAction={decideTaskApproval.bind(null, task.taskCode, 'reject')}
+        />
+      )}
 
       <div className={`mt-2 grid grid-cols-1 gap-x-10 ${panel ? '' : 'lg:grid-cols-[minmax(0,1fr)_20rem]'}`}>
         <div>
@@ -349,7 +456,39 @@ export async function TaskDetail({ code, variant }: { code: Promise<string>; var
                   {task.dueDate ? formatDueDate(task.dueDate) : 'None'}
                 </EditableField>
               </Field>
-              <Field label="Sprint">{task.sprintName ?? 'Backlog'}</Field>
+              <Field label="Sprint">
+                {isWorkItem && task.sprintState !== 'closed' ? (
+                  <EditableField
+                    label="sprint"
+                    value={task.sprintId ?? 'backlog'}
+                    control={{
+                      kind: 'select',
+                      options: [
+                        { value: 'backlog', label: 'Backlog' },
+                        ...task.sprintOptions.map((sprint) => ({
+                          value: sprint.id,
+                          label: `${sprint.name} (${sprint.state === 'active' ? 'active' : 'planned'})`,
+                        })),
+                      ],
+                    }}
+                    hint="Its sub-tasks move with it. A sprint also sets the release; the backlog clears it."
+                    action={changeTaskSprint.bind(null, task.taskCode)}
+                    canEdit={canMoveTaskBetweenBacklogAndSprint()}
+                  >
+                    {task.sprintName ?? 'Backlog'}
+                  </EditableField>
+                ) : task.sprintState === 'closed' ? (
+                  <span>
+                    {task.sprintName} <span className="text-zinc-600">(closed)</span>
+                  </span>
+                ) : task.type === 'subtask' ? (
+                  <span>
+                    {task.sprintName ?? 'Backlog'} <span className="text-zinc-600">(moves with its parent)</span>
+                  </span>
+                ) : (
+                  (task.sprintName ?? 'Not in sprints')
+                )}
+              </Field>
               {task.type !== 'epic' && (
                 <Field label="Story points">
                   <EditableField

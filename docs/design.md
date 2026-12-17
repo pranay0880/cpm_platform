@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Draft for team review. Phases 2, 3 and 5 are largely built, and parts of 6 and 7 (see §9) |
-| **Date** | 2026-12-08 · **updated 2026-12-16** to match the app as built |
+| **Date** | 2026-12-08 · **updated 2026-12-17** to match the app as built |
 | **Stack** | Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · MongoDB (db `PMP`) · sign-in through the company AuthX directory with server-side sessions (§6) |
 
 > **How to read this document.** The original design is kept. Where the app now works differently, the text says **As built** and gives the reason. Decisions that are still open are in §12.
@@ -41,13 +41,13 @@ There are four roles. **There is no separate Super Admin: Manager is the top rol
 | Role | Purpose | Scope of powers |
 |---|---|---|
 | **Manager** | Full control of the platform: users, projects, approvals | Everywhere |
-| **Scrum Master** | Creates and runs projects and sprints; full access to tasks | Project settings and sprints: **only projects where they are Scrum Master** (they become Scrum Master of any project they create). Tasks: **every project** |
+| **Scrum Master** | Runs the projects a Manager assigns them: releases, sprints, closing work, planning poker; full access to tasks | Releases, sprints, Done, planning poker and the Teams channel: **only projects that list them as Scrum Master** (`projects.scrumMasterIds`, set by a Manager in project settings). Tasks: **every project** |
 | **Team Lead** | Coordinates a team; reviews tasks; can move any task between backlog and sprint | **Only their team's tasks, inside projects their team belongs to** (moving tasks between backlog and sprint: any task) |
 | **Employee** | Does the assigned work; can move any task between backlog and sprint | **Only tasks assigned to them** (moving tasks between backlog and sprint: any task) |
 
-> **Decided:** Scrum Masters can create projects. Project settings, workflows and sprints stay limited to the projects they run, so one Scrum Master can't reconfigure another department's project. Task permissions are not limited: a Scrum Master has full task access in every project.
+> **Decided (Q11):** only Managers create projects. A Manager picks each project's Scrum Masters on its **Settings** tab, from people who hold the Scrum Master role (`AAP-SPM-SM`). Project rights then apply only there, so one Scrum Master can't run another department's project. Task permissions are not limited: a Scrum Master has full task access in every project. Seeing another person's activity stays role-wide.
 
-> **As built (gap):** permission checks look only at the platform role, not at the project. A Scrum Master therefore has sprint and closing rights in **every** project. `projects.scrumMasterIds` exists and is filled in when a Scrum Master creates a project, but only notifications and the Scrum Master dashboard read it, and no screen edits it. Per-project Scrum Masters are the next permission step (Q11). In practice, today a Scrum Master and a Manager have the same permissions. The only differences are in who receives which notifications.
+> **As built:** `runsProject(user, project)` in `src/lib/auth/permissions.ts` is true for a Manager, or for a Scrum Master listed in `projects.scrumMasterIds` who still holds the role. `canManageReleases`, `canMoveToDone`, `canRunPoker` and `canManageTeamsChannel` all go through it. Losing `AAP-SPM-SM` in AuthX removes the rights at once, even while the id is still listed. Changes to the list are recorded in the activity log (`project.scrum_masters_changed`). A project with no Scrum Master is run by Managers only.
 >
 > **Roles come from AuthX access codes:** `AAP-SPM-ADMIN` and `AAP-SPM-MGR` → Manager, `AAP-SPM-SM` → Scrum Master, `AAP-SPM-LEAD` → Team Lead, `AAP-SPM-USER` → Employee. The prefix is `AUTHX_PROJECT_CODE` (default `AAP-SPM`). A user with several codes gets the highest role, and a user with none can't sign in (`src/lib/authx/roles.ts`).
 
@@ -68,23 +68,26 @@ There are four roles. **There is no separate Super Admin: Manager is the top rol
 | View audit log | ✅ | — | — | — |
 | **Projects** | | | | |
 | View all projects, boards, tasks | ✅ | ✅ | ✅ | ✅ |
-| Create project | ✅ | ✅ | — | — |
+| Create project | ✅ | — | — | — |
 | Edit project settings, workflow, members | ✅ | ◐ | — | — |
+| Choose a project's Scrum Masters | ✅ | — | — | — |
 | Archive project | ✅ | — | — | — |
 | Approve project closure | ✅ | — | — | — |
 | **Sprints** (Scrum projects) | | | | |
-| Create / start / close sprint | ✅ | ◐ ¹ | — | — |
+| Create / start / close sprint | ✅ | ◐ | — | — |
 | Move tasks between backlog and sprint | ✅ | ✅ | ✅ | ✅ |
-| Run a planning poker session (§7.6) | ✅ | ✅ ¹ | — | — |
+| Run a planning poker session (§7.6) | ✅ | ◐ | — | — |
 | Vote in planning poker | invited | invited | invited | invited |
 | **Tasks** | | | | |
 | Create task | ✅ | ✅ | ◐ | ◐ *(Q2)* |
 | Assign / reassign task (to self or anyone) | ✅ | ✅ | ✅ ¹ | ✅ ¹ |
 | Edit *any* field of any task | ✅ | ✅ | ◐ | — |
 | Edit own assigned task (allowed fields, §2.2) | ✅ | ✅ | ✅ | ✅ |
-| Move a story, bug, spike or task to a **Done** status | ✅ | ✅ | — ¹ | — ¹ |
+| Move a story, bug, spike or task to a **Done** status | ✅ | ◐ | — ¹ | — ¹ |
 | Move own **sub-task** to Done | ✅ | ✅ | ✅ | ✅ |
-| Approve a task in an approval step (§4.2) | ✅ | ✅ | ◐ *(Q4)* | — |
+| Move a story, bug, spike, task or epic **out of Done** (reopen) | ✅ | ◐ | — | — |
+| Move own **sub-task** out of Done | ✅ | ✅ | ✅ | ✅ |
+| Approve or reject a task in an approval step (§4.2) | ✅ | ◐ | — | — |
 | Comment on any task (with @mentions) | ✅ | ✅ | ✅ | ✅ *(Q3)* |
 | Add an attachment to a task they can see | ✅ | ✅ | ✅ | ✅ |
 | Delete an attachment | any | any | own uploads | own uploads |
@@ -97,26 +100,20 @@ There are four roles. **There is no separate Super Admin: Manager is the top rol
 | Dashboard (§7.4) | Manager view | Scrum Master view | personal view | personal view |
 
 **Notes on ¹ (as built):**
-- **Sprints and planning poker:** a Scrum Master can do these in every project, not only the projects they run (see the gap in §2).
 - **Assign / reassign:** opened to everyone so people can pick up and hand over work without waiting for a Scrum Master. Anyone can therefore also take a ticket off someone else. The previous assignee is notified and History records the change. Whether to narrow this is Q12.
-- **Done:** closing work is a Manager/Scrum Master gate. Team Leads and Employees move items up to *In Review*, and a Scrum Master closes them. The original RBAC matrix gave Team Leads closure rights; that difference is Q13. Sub-tasks stay with their assignee. Finishing the last sub-task sends the "ready to close" notification (§7.1).
+- **Done:** closing work is a gate for Managers and the project's Scrum Masters. Team Leads and Employees move items up to *In Review*, and a Scrum Master of that project closes them. Team Leads can't close work (Q13, decided with Q11). **Reopening follows the same rule:** once a story, bug, spike, task or epic is in a Done status, only a Manager or the project's Scrum Master can move it back out (`canReopen`; status menu, board and server). Team Leads and Employees comment instead. Sub-tasks stay with their assignee, both ways. Finishing the last sub-task sends the "ready to close" notification (§7.1).
 
 ### 2.2 What "modify my assigned task" means
 
-Being the assignee does **not** mean "edit everything". The assignee can change:
+The assignee can change every editable field of their task: summary, type, priority, story points, epic, labels, description, acceptance criteria and **due date**, plus comments, attachments and their own sub-tasks.
 
-- Status (only through the project's allowed transitions)
-- Description and checklist
-- Comments, attachments, logged time
-- Their own subtasks
+The assignee **cannot**: move a story, bug, spike or task to Done (§2.1), change the project, or make approval decisions.
 
-The assignee **cannot** change: assignee, due date, priority, project, or approval decisions.
+> **Decided (Q10):** assignees keep the right to change **due date** and **priority**. The person doing the work knows best when it will land, and History records every change, so a Scrum Master can see and correct it.
 
 **Exceptions, for every role:**
 - Anyone can move **any** task between the backlog and a sprint, whether or not it is assigned to them. The audit log records who moved it. *(Open question Q5.)*
 - **As built:** anyone can set the **assignee** of any task, to themselves (the *Assign to me* button) or to another active user. This is the only field opened to everyone. *(Q12.)*
-
-> **As built (gap):** the field list above isn't enforced field by field. An assignee can edit every editable field of their task: summary, type, priority, story points, epic, labels, description, acceptance criteria and **due date**. Status is the one exception: they can't move a story, bug, spike or task to Done (§2.1). Restricting due date and priority to Scrum Masters and Managers is Q10.
 
 ### 2.3 How permissions are enforced
 
@@ -126,7 +123,7 @@ The assignee **cannot** change: assignee, due date, priority, project, or approv
 - A denied action calls Next's `forbidden()` and shows a 403 page. A missing session calls `unauthorized()`.
 - **Field-level checks for assignees:** the update handler compares the incoming fields with the fields that role/relationship may edit, and rejects the whole request if any field is outside that list. It does not silently drop fields.
 
-> **As built:** instead of one `can(user, action, resource)`, `src/lib/auth/permissions.ts` has one small function per action: `canEditTask`, `canAssignTask`, `canMoveToDone`, `canManageReleases`, `canCreateProject`, `canDeleteAttachment`, `canViewPersonActivity`, `canRunPoker` and others. They stay the single source of truth. The server action checks them again even when the UI already hides the control. For example, the board refuses to drop a card into a Done column, and the server refuses the move as well. The move to per-project checks (Q11) is the right time to fold these into a `can()` that takes the project into account.
+> **As built:** instead of one `can(user, action, resource)`, `src/lib/auth/permissions.ts` has one small function per action: `canEditTask`, `canAssignTask`, `canMoveToDone`, `canManageReleases`, `canCreateProject`, `canDeleteAttachment`, `canViewPersonActivity`, `canRunPoker` and others. They stay the single source of truth. The server action checks them again even when the UI already hides the control. For example, the board refuses to drop a card into a Done column, and the server refuses the move as well. The project-scoped ones take the project (`{ scrumMasterIds }`) and go through `runsProject` (§2); pages get it from their loaded data, actions from `getProjectRoles(projectCode)` (`src/lib/services/project-roles.ts`).
 
 ---
 
@@ -163,7 +160,7 @@ The project type is chosen when the project is created. It sets defaults only an
 - **Every status maps to one of three categories: `todo`, `in_progress`, `done`.** Reports and "My Work" use the categories, so dashboards work the same way across projects with different status names.
 - **Transitions:** by default any status can move to any other. A Scrum Master can optionally restrict transitions.
 - **Approval step (optional, per status):** a status can be flagged *requires approval*, for example "Awaiting Manager Approval". A task in that status can only move forward when a Manager approves it. Rejection sends it back with a required comment. This is where the "Manager: approve" role applies, and it covers non-IT needs such as budget sign-off or policy review.
-  - **As built:** the `requiresApproval` flag exists on statuses. Moving a task into such a status notifies every active Manager ("needs your approval"), and the task appears in *Approvals waiting on me* on the Manager dashboard. **Not built yet:** a screen to turn the flag on (every default status has it off), and the approve/reject action itself.
+  - **As built:** whoever runs the project marks statuses in **Settings → Workflow and approvals** (not the first status, where new tickets start, and not Done statuses). Moving a ticket into a marked status records a pending `approval` and notifies the project's approvers: every Manager plus its Scrum Masters (`approversOf`). While it waits, its status can't be changed (status menu, board drag and server). An approver opens the ticket and chooses **Approve**, with an optional note, which moves it to the next status. If that one requires approval too, a new step starts. Or they choose **Reject**, with a required comment, which sends it back to the status it came from. The note or reason is posted as a comment; History, the activity log and the reports record the move; the reporter, assignee, watchers and requester are notified (rejections are also emailed). **The person who sent a ticket for approval can't decide it themselves.** Tickets that were already in a status when it got marked wait too. The **Approvals** inbox (`/approvals`, in the sidebar with a count) lists what waits in the projects the user approves for. Rules: `src/lib/tasks/approval.ts`; actions: `src/lib/services/approvals.ts`.
 - **Closing work (as built):** only Managers and Scrum Masters can move a story, bug, spike or task into a `done`-category status (§2.1). Tasks already in Done before this rule stay there.
 
 ---
@@ -248,13 +245,13 @@ Work item ── in one release (or none) and one sprint (or backlog); Sub-tasks
   releaseIds?: ObjectId[] (epics only),
   acceptanceCriteria?,
   watcherIds?: PersonId[],   // as built: who gets updates (reporter, assignee, commenters)
-  approval?: { state: 'pending' | 'approved' | 'rejected', by, at, comment },
+  approval?: { state: 'pending' | 'approved' | 'rejected', statusId, requestedBy, requestedAt, returnStatusId, decidedBy, decidedAt, comment },
   order: number }   // board/backlog ordering
 ```
 **As built:**
 - `assigneeId`, `reporterId` and `watcherIds` hold AuthX employee IDs (`PersonId`), not `ObjectId`s, because users come from AuthX (§6).
 - `dueDate` can be set on the create form and edited on the task page.
-- `checklist` and `approval` aren't used yet.
+- `approval` holds the latest approval step for the ticket (§4.2). `checklist` isn't used yet.
 Indexes: `{ key: 1 }` unique; `{ projectId: 1, statusId: 1, order: 1 }`; `{ assigneeId: 1, statusId: 1 }` (My Work); `{ sprintId: 1 }`.
 
 **Task keys** are `P<project number>-<serial>`, for example `P1-0012`.
@@ -271,7 +268,7 @@ Indexes: `{ key: 1 }` unique; `{ projectId: 1, statusId: 1, order: 1 }`; `{ assi
 
 ### `activity` (audit log; append-only)
 ```ts
-{ _id, actorId, action: 'task.status_changed' | 'user.role_changed' | ...,
+{ _id, actorId, action: 'task.status_changed' | 'task.approved' | 'task.rejected' | 'project.scrum_masters_changed' | 'project.workflow_changed' | ...,
   entityType, entityId, projectId?, before?, after?, at }
 ```
 Every write goes through the same service layer, and that layer writes an `activity` row **in the same transaction** as the change (MongoDB transactions need a replica set; Atlas has one). The audit log also feeds the task history tab.
@@ -283,7 +280,7 @@ Every write goes through the same service layer, and that layer writes an `activ
   dedupeKey?,                       // reminders: one per day, e.g. "overdue:<taskId>:2026-12-16"
   readAt | null, createdAt }
 ```
-`type` is one of: `mention`, `commented`, `assigned`, `unassigned`, `status_changed`, `approval_needed`, `ready_to_close`, `sprint_started`, `sprint_completed`, `due_soon`, `overdue`, `sprint_ending`, `sprint_overdue`, `poker_started`.
+`type` is one of: `mention`, `commented`, `assigned`, `unassigned`, `status_changed`, `approval_needed`, `approved`, `rejected`, `ready_to_close`, `sprint_started`, `sprint_completed`, `due_soon`, `overdue`, `sprint_ending`, `sprint_overdue`, `poker_started`.
 
 Indexes:
 - `{ recipientId: 1, readAt: 1, createdAt: -1 }`
@@ -345,7 +342,7 @@ Index: `{ projectId: 1, state: 1, createdAt: -1 }`.
 | Project board | All (edit per matrix) | Kanban/sprint board; drag-and-drop where permitted |
 | Backlog & sprints | All view; SM edits | Scrum projects only |
 | Task detail | All view; edit per §2.2 | Fields, checklist, comments, history, approval panel |
-| Approvals inbox | Manager | Tasks waiting for my approval; project closure requests |
+| Approvals inbox | Manager, Scrum Master | Tasks waiting for my approval; project closure requests |
 | Reports | All | Per project: progress by category, overdue tasks, sprint burndown. Platform: workload by person/team |
 | Admin → Users, Departments & Teams | Manager | |
 | Admin → Audit log | Manager | Filter by user, project, action |
@@ -359,11 +356,13 @@ Index: `{ projectId: 1, state: 1, createdAt: -1 }`.
 | Projects | `/projects` | All | "All projects" at the end of the sidebar's Projects section |
 | Project → Releases / Backlog / Reports / Planning poker | `/projects/[code]`, `/backlog`, `/reports`, `/poker` | All (actions per §2.1) | Project tabs |
 | Sprint board | `/projects/[code]/board` | All | Drag-and-drop; "days left" chip next to the sprint name |
-| Task detail | `/tasks/[code]` | All (edit per §2.2) | Fields, due date, *Assign to me*, sub-tasks, attachments, comments with @mentions, history |
+| Task detail | `/tasks/[code]` | All (edit per §2.2) | Fields, due date, sprint (a dropdown: Backlog or an open sprint, sub-tasks move along; the keyboard and touch alternative to dragging on the Backlog), *Assign to me*, sub-tasks, attachments, comments with @mentions, history |
 | Person profile | `/people/[id]` | All (activity per §2.1) | Tickets by status, 30-day progress, activity log (§7.5) |
 | Notifications | `/notifications` | All | Full list; the bell in the header shows the latest (§7.1) |
+| Approvals | `/approvals` | Managers, Scrum Masters | Tickets waiting for approval in the projects they approve for; Approve / Reject on the ticket (§4.2) |
+| Project settings | `/projects/[code]/settings` | All view; Managers and the project's Scrum Masters edit | Scrum Masters (Managers only), approval steps, Teams channel |
 | Planning poker session | `/projects/[code]/poker/[id]` | All watch; invited people vote | §7.6 |
-| Not built yet | — | — | Approvals inbox, admin screens, audit log screen, project settings |
+| Not built yet | — | — | Admin screens, audit log screen, editing statuses (add, rename, reorder) |
 
 Accessibility target: **WCAG 2.2 AA**. Board drag-and-drop must also work from the keyboard, for example a "Move to…" menu on each card.
 
@@ -377,7 +376,8 @@ These are notifications **inside the app**, to one person each. Posts to a proje
 | New comment | Reporter, assignee and watchers (skipping anyone already notified by a mention) |
 | Assigned / unassigned | The new and the previous assignee |
 | Status changed | Reporter, assignee and watchers |
-| Approval needed (status flagged *requires approval*) | Every active Manager |
+| Approval needed (status flagged *requires approval*) | Every active Manager and the project's Scrum Masters |
+| Approved / rejected | Reporter, assignee, watchers and the person who sent it for approval (rejections are also emailed) |
 | Ready to close (last sub-task done) | The project's Scrum Masters, or every Manager if it has none |
 | Sprint started / completed | Everyone with work in the sprint ("5 done · 2 moved to Sprint 2") |
 | Due tomorrow / due today / overdue | The assignee, once a day |
@@ -385,7 +385,7 @@ These are notifications **inside the app**, to one person each. Posts to a proje
 | Planning poker started | The invited voters |
 
 - **Watching:** commenting on a task, being assigned to it, or creating it subscribes you to its updates (`watcherIds`).
-- **Reminders without a scheduler:** due-date and sprint reminders are created when the person next opens the app. They're throttled to once every 15 minutes per person and deduplicated per day by `dedupeKey`. Someone who doesn't open the app gets no reminder, which is acceptable until email delivery exists.
+- **Reminders:** due-date and sprint reminders are created by the daily job (§7.9) and when the person opens the app. They're throttled to once every 15 minutes per person and deduplicated per day by `dedupeKey`.
 - **UI:** a bell with an unread count checks every 45 seconds. The panel lists recent notifications; each row shows an icon badge for the event type, the person, the task, a short note (e.g. "→ Done") and up to 3 lines of the comment, with relative time ("5m"). There's also "Mark all as read". Read notifications are deleted after 90 days.
 
 ### 7.2 Comments and @mentions (as built)
@@ -400,9 +400,9 @@ Board and Backlog pages (per project and across all projects) refresh every **30
 
 | Role | Panels |
 |---|---|
-| **Everyone** | Introduction; Assigned to Me (10 per page); My activity |
+| **Everyone** | Introduction; **Assigned to Me:** open tickets, highest priority first, 10 per page, with Previous / Next and page numbers (`1 … 4 5 6 … 10` when there are many). Changing pages keeps the scroll position. My activity |
 | **Team Lead, Employee** | My progress (last 30 days): items and points started and completed, shown as a running-total line chart |
-| **Scrum Master** | **Sprint health:** one active sprint at a time, picked from a dropdown. It shows days left, % done, committed points, points added after the start, and the burndown. **Team load in sprint:** done and open points per person, with Unassigned last. **Ready to close:** items whose sub-tasks are all done, longest-waiting first. Covers the projects where they're Scrum Master, or every project until they're assigned to one. |
+| **Scrum Master** | **Sprint health:** one active sprint at a time, picked from a dropdown. It shows days left, % done, committed points, points added after the start, and the burndown. **Team load in sprint:** done and open points per person, with Unassigned last. **Ready to close:** items whose sub-tasks are all done, longest-waiting first. Covers only the projects where they're Scrum Master; with none, it says to ask a Manager. |
 | **Manager** | **Portfolio overview:** per project, the active sprint, % done against the expected pace, open and overdue items, velocity, and a health dot with its reason. **Release timeline**, **Overdue and at risk** (due within 3 days), **Workload by person** (with an overloaded flag and a "no open tickets" list), **Throughput trend** (30 days), **Approvals waiting on me**. **Risks and issues**, **Budget burn** and **Resource allocation and bench** show "not set up yet" until those modules exist (§9). |
 
 ### 7.5 Person profile (as built)
@@ -413,11 +413,13 @@ Board and Backlog pages (per project and across all projects) refresh every **30
 
 ### 7.6 Planning poker (as built)
 
-1. **Start** (Scrum Master or Manager, on the project's *Planning poker* tab): choose items (open stories, bugs, spikes and tasks from the active sprint, planned sprints and the backlog, with unestimated ones pre-ticked) and voters (project members and assignees pre-ticked; the facilitator always votes). Invited voters are notified.
+1. **Start** (a Manager or the project's Scrum Master, on the project's *Planning poker* tab): choose items (open stories, bugs, spikes and tasks from the active sprint, planned sprints and the backlog, with unestimated ones pre-ticked) and voters (project members and assignees pre-ticked; the facilitator always votes). Invited voters are notified.
 2. **Vote:** cards **1 2 3 5 8 13 21 ? ☕**. Each round lasts **2 minutes** (`POKER_VOTE_SECONDS`). Until the reveal, the server sends only *who* has voted, never the values, so votes can't be seen in the browser either.
 3. **Reveal:** by the facilitator, or automatically when the time is up (if anyone voted). The page shows the average, most common vote, range and suggested value (the card nearest the average). It also warns when votes are three or more cards apart.
 4. **Decide:** *Accept* writes the story points to the task, recorded in its History, and opens the next item. The facilitator can also *Vote again*, *Skip*, or jump to any item.
 5. **End:** when every item is estimated or skipped, the session ends by itself and everyone returns to the session list with a summary. *End session* ends it early.
+
+**Deferred (2026-12-17):** a queue of items waiting for estimates on the Scrum Master dashboard, and an *Estimate* button on the release and backlog pages that opens the start form with those items ticked. For now, sessions start from the *Planning poker* tab only.
 
 Concurrent votes are safe: each change checks `version` and retries. Pages check for changes every 2 seconds.
 
@@ -439,7 +441,7 @@ Each project can post its updates to one Teams channel, through a **Teams Workfl
 
 ### 7.9 Email notifications (as built)
 
-- **What is emailed, instantly:** assigned to you, @mentioned, needs your approval, ready to close, due today or tomorrow, overdue (`EMAILED_TYPES` in `src/lib/email/notification-template.ts`). Comments, status changes, sprint and poker notices stay in the bell only. The email goes to the same people as the bell notification, so the actor never gets one about their own action.
+- **What is emailed, instantly:** assigned to you, @mentioned, needs your approval, rejected, ready to close, due today or tomorrow, overdue (`EMAILED_TYPES` in `src/lib/email/notification-template.ts`). Comments, status changes, sprint and poker notices stay in the bell only. The email goes to the same people as the bell notification, so the actor never gets one about their own action.
 - **Turning it off:** each person has "Email me about important notifications" on their own profile (`userSettings.emailNotifications`, on unless switched off). The footer of every email links there.
 - **Daily reminders:** due-date and sprint reminders used to be created only when the person opened the app. A Vercel Cron Job (`/api/cron/reminders`, about 9:00 IST; no secret: extra calls send nothing twice) now creates them for everyone each morning, so the emails arrive before people open the app. Each reminder is still created once per item per day, so nothing is sent twice.
 - **Sending:** SMTP via nodemailer (`src/lib/email/mailer.ts`), with the same settings names as AAPMOR's other internal apps (`SMTP_HOST`, `SMTP_PORT`, `SMTP_MAIL`, `SMTP_PASSWORD`, `EMAIL_FROM`). Currently a Gmail account. Emails go out after the response (`after()`), one connection per batch; failures are logged (subject only) and never affect the change. Best-effort: no retries or queue. Without SMTP settings nothing is sent.
@@ -473,15 +475,15 @@ scripts/
 
 ## 9. Delivery phases
 
-| Phase | Scope | Done when | Status (2026-12-16) |
+| Phase | Scope | Done when | Status (2026-12-17) |
 |---|---|---|---|
 | **1. Foundation** | Mongo connection, indexes, seed script, login/logout/sessions, change password, user admin, departments/teams, `can()` with tests, audit log | A Manager can sign in, create users with each role, and deactivate them | **Changed:** sign-in and users come from AuthX (§6). The audit log (`activity`) is written. Not built: user admin screens, departments and teams, permission tests, audit log screen. |
-| **2. Projects & tasks** | Projects (3 templates), members, tasks CRUD, task keys, assignee-only editing, comments, board, My Work | An Employee can see every project but edit only their own tasks; blocked edits get a 403 | **Largely built.** Also done: due dates, @mentions, attachments, *Assign to me*, the Done gate. Field-level limits for assignees are open (Q10). |
-| **3. Scrum** | Backlog, sprints, story points, sprint board, close-sprint flow (move unfinished tasks) | A Scrum Master can run a full sprint | **Built,** plus: create the next sprint on completion, days-left chip, planning poker (§7.6). Per-project Scrum Masters are open (Q11). |
-| **4. Workflows & approvals** | Custom statuses + categories, optional transitions, approval steps, approvals inbox, project closure approval | A non-IT approval flow works end to end | **Not built.** Statuses and categories exist; the `requiresApproval` flag is only used for notifications and the Manager dashboard. |
+| **2. Projects & tasks** | Projects (3 templates), members, tasks CRUD, task keys, assignee-only editing, comments, board, My Work | An Employee can see every project but edit only their own tasks; blocked edits get a 403 | **Largely built.** Also done: due dates, @mentions, attachments, *Assign to me*, the Done gate. Assignees can change due date and priority (Q10, decided). Done is locked both ways: only Managers and the project's Scrum Masters close or reopen stories, bugs, spikes and tasks (§2.1). Sprint dropdown on the ticket page. |
+| **3. Scrum** | Backlog, sprints, story points, sprint board, close-sprint flow (move unfinished tasks) | A Scrum Master can run a full sprint | **Built,** plus: create the next sprint on completion, days-left chip, planning poker (§7.6). Per-project Scrum Masters, chosen by Managers in project settings (Q11). |
+| **4. Workflows & approvals** | Custom statuses + categories, optional transitions, approval steps, approvals inbox, project closure approval | A non-IT approval flow works end to end | **Approvals built** (§4.2): approval steps per status, Approve/Reject with comment, approvals inbox. Not built: adding, renaming or reordering statuses, restricted transitions, project closure approval. |
 | **5. Reports** | Project dashboard, overdue list, burndown, workload | Managers can answer "what's late and who's overloaded?" | **Built:** Reports tab (burndown, velocity), role dashboards (§7.4), person progress (§7.5). |
 | **6. Notifications** | Email via SMTP (assigned, approval needed, due soon), in-app notifications | Matches `SMTP_*` in `.env.example` | **In-app done** (§7.1). **Teams channel posts done** (§7.8, Workflows webhook per project). **Email done** (§7.9, SMTP, important events only, daily reminders job). Personal Teams messages (Graph) not started; they need Microsoft 365 admin approval. |
-| **7. Later** | Attachments, search, time logs, CSV export | | **Attachments done** (§5). Search started. Time logs and CSV export not started. |
+| **7. Later** | Attachments, search, time logs, CSV export | | **Attachments done** (§5). **Search: quick-find only** (header box, Ctrl+K or `/`): tickets by key or title, projects, people; up to 8 tickets, 5 projects, 5 people. Deferred (2026-12-17): a full results page with filters (project, status, assignee, type), searching descriptions, comments and labels, a search index, and relevance ranking. Time logs and CSV export not started. |
 | **8. Governance (new)** | Risks and issues register, project budgets (Fixed Bid / T&M burn), resource allocation % and bench, client change requests, document repository, client/stakeholder role | Each fills its Manager dashboard panel with real data | **Not started.** The Manager dashboard already has placeholder panels for risks, budget and allocation. |
 
 ---
@@ -515,14 +517,14 @@ If one of them handles all four, adopting it is cheaper than building. If not (r
 | Q1 | Are Scrum Master / Team Lead powers platform-wide or limited to their projects and teams? | **Decided** (§2): Scrum Master project settings and sprints are limited to their projects; their task access covers every project. Team Lead is limited to their team. |
 | Q2 | Can Employees create tasks (for example report a bug or raise a request)? | Yes, in projects they're members of. They can edit the task only if it's assigned to them. |
 | Q3 | Can Employees comment on tasks not assigned to them? | Yes. Commenting isn't modifying. |
-| Q4 | Can Team Leads approve tasks, or only Managers and Scrum Masters? | Managers and Scrum Masters in v1; add Team Lead approval per status later if asked |
+| Q4 | Can Team Leads approve tasks, or only Managers and Scrum Masters? | **Decided:** Managers and the project's Scrum Masters (§4.2). Add Team Lead approval per status later if asked. |
 | Q5 | Is the assignee's editable field list in §2.2 right? | As written |
 | Q6 | Hosting: Azure, on-prem, or Vercel + Atlas? | Decide before Phase 1 ends (it affects SMTP and file storage) |
 | Q7 | Run the build-vs-adopt check in §11? | Yes, one day, before Phase 2 |
 | Q9 | Does a release have one epic or many? | **Decided:** many epics per release; an epic can span releases (§5). |
 | Q8 | Can a user hold more than one role (for example a Team Lead who is also a Scrum Master on one project)? | One platform role, plus per-project Scrum Master assignment. That already covers this case. |
-| Q10 | Should assignees be blocked from changing **due date** and **priority** (as §2.2 says), or keep the current behaviour where they can? | Enforce §2.2: only Scrum Masters and Managers set due dates and priority |
-| Q11 | Per-project Scrum Masters: should Scrum Master rights (sprints, closing work, planning poker, seeing others' activity) apply only in projects where they're listed, with Managers choosing who is listed? Who can be picked: only people with `AAP-SPM-SM`, or anyone? | Yes, only people with `AAP-SPM-SM`; a Manager sets them in project settings. Also limit project creation to Managers. |
+| Q10 | Should assignees be blocked from changing **due date** and **priority** (as §2.2 said), or keep the current behaviour where they can? | **Decided:** keep it. Assignees can change both; History records every change (§2.2). |
+| Q11 | Per-project Scrum Masters: should Scrum Master rights (sprints, closing work, planning poker, seeing others' activity) apply only in projects where they're listed, with Managers choosing who is listed? Who can be picked: only people with `AAP-SPM-SM`, or anyone? | **Decided:** yes, except seeing others' activity, which stays role-wide. Only people with `AAP-SPM-SM`; a Manager sets them in project settings. Only Managers create projects (§2). |
 | Q12 | Anyone can set any task's assignee (§2.2). Keep it, or let Employees only take unassigned tasks or hand over their own? | Keep for now. Narrow it if people reassign each other's work |
-| Q13 | Done is limited to Managers and Scrum Masters. The original RBAC matrix gave Team Leads closure rights ("Mandatory Gate"). Should Team Leads be able to close their team's stories and bugs? | Decide together with Q11; it's a one-line change in `canMoveToDone` |
+| Q13 | Done is limited to Managers and Scrum Masters. The original RBAC matrix gave Team Leads closure rights ("Mandatory Gate"). Should Team Leads be able to close their team's stories and bugs? | **Decided** (with Q11): no. Only Managers and the project's Scrum Masters close stories, bugs, spikes and tasks. Team Leads and Employees can close only sub-tasks assigned to them. |
 | Q14 | Before any external (client/stakeholder) user signs in: require `AUTHX_JWT_SECRET`, and remove email-only sign-in? | Yes, both, before the client role exists. **For now (2026-12-16) the Vercel deployment uses email-only sign-in on purpose** (`ALLOW_EMAIL_ONLY_LOGIN=true`) until AuthX is set up. |

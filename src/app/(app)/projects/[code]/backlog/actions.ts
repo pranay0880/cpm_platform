@@ -84,3 +84,16 @@ export async function moveTaskToSprint(taskCode: string, target: string): Promis
   refresh();
   return {};
 }
+
+/**
+ * Form version of moveTaskToSprint, for the Sprint field on the ticket page (a dropdown, so moving works from the
+ * keyboard and on touch screens). Bound in the page: changeTaskSprint.bind(null, taskCode). The form sends `value`:
+ * a sprint id or "backlog".
+ */
+export async function changeTaskSprint(
+  taskCode: string,
+  _prev: MoveResult | undefined,
+  formData: FormData,
+): Promise<MoveResult> {
+  return moveTaskToSprint(taskCode, String(formData.get('value') ?? ''));
+}

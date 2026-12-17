@@ -51,8 +51,8 @@ export interface TeamLoadRow {
 }
 
 export interface ScrumDashboard {
-  /** True when the user isn't listed as Scrum Master on any project, so every project is shown. */
-  allProjects: boolean;
+  /** True when the user isn't listed as Scrum Master on any open project (a Manager sets that in project settings). */
+  noProjects: boolean;
   sprints: SprintHealth[];
   readyToClose: ReadyToClose[];
   readyTotal: number;
@@ -61,18 +61,17 @@ export interface ScrumDashboard {
 
 /**
  * The Scrum Master dashboard: active sprints, items waiting to be closed and per-person load, for the projects
- * the user runs (ProjectDoc.scrumMasterIds), or for every project until they are assigned to any.
+ * the user runs (ProjectDoc.scrumMasterIds) and nothing else (Q11).
  */
 export async function getScrumDashboard(userId: string, now: Date): Promise<ScrumDashboard> {
   const db = await getDb();
   const projectsCol = db.collection<ProjectDoc>(COLLECTIONS.projects);
   const projection = { projectCode: 1, name: 1, statuses: 1 };
-  let projects = await projectsCol
+  const projects = await projectsCol
     .find({ scrumMasterIds: userId, status: { $nin: ['archived', 'closed'] } }, { projection })
     .toArray();
-  const allProjects = projects.length === 0;
-  if (allProjects) {
-    projects = await projectsCol.find({ status: { $nin: ['archived', 'closed'] } }, { projection }).toArray();
+  if (projects.length === 0) {
+    return { noProjects: true, sprints: [], readyToClose: [], readyTotal: 0, teamLoad: [] };
   }
   const projectIds = projects.map((project) => project._id);
   const projectById = new Map(projects.map((project) => [project._id.toHexString(), project]));
@@ -202,7 +201,7 @@ export async function getScrumDashboard(userId: string, now: Date): Promise<Scru
   const personOf = (id: string | null) => (id ? (people.get(id) ?? null) : null);
 
   return {
-    allProjects,
+    noProjects: false,
     sprints: health,
     readyToClose: ready.slice(0, READY_LIMIT).map(({ task, subtasks: count, readySince }) => ({
       taskCode: task.taskCode,

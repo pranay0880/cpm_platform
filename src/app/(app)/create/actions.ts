@@ -55,7 +55,7 @@ export async function createProject(_prev: CreateState | undefined, formData: Fo
   const user = await requireUser();
   const values = formValues(formData);
   if (!canCreateProject(user)) {
-    return { error: 'Only Managers and Scrum Masters can create projects.', values };
+    return { error: 'Only Managers can create projects.', values };
   }
   const parsed = projectInput.safeParse(values);
   if (!parsed.success) {
@@ -90,7 +90,8 @@ export async function createProject(_prev: CreateState | undefined, formData: Fo
       statuses: DEFAULT_STATUSES[input.template],
       memberIds: [creatorId],
       teamIds: [],
-      scrumMasterIds: user.role === 'scrum_master' ? [creatorId] : [],
+      // A Manager picks the Scrum Masters afterwards, in the project's settings (Q11).
+      scrumMasterIds: [],
       taskCounter: 0,
       status: 'active',
       createdAt: now,

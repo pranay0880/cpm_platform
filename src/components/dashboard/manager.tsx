@@ -420,9 +420,9 @@ export async function ManagerPanels() {
       >
         {data.approvalStatuses === 0 ? (
           <NotSetUp>
-            No project has a status marked <strong>requires approval</strong>, so nothing waits for sign-off yet. Once a
-            status such as “Awaiting Approval” or “UAT” is marked, tickets in it appear here (Managers are notified
-            too).
+            No project has a status marked <strong>requires approval</strong>, so nothing waits for sign-off yet. Mark
+            one in a project’s Settings → Workflow and approvals (for example In Review); tickets in it then appear
+            here and in <Link href="/approvals" className="text-brand-800 underline">Approvals</Link>.
           </NotSetUp>
         ) : data.approvals.length === 0 ? (
           <p className={empty}>Nothing is waiting for approval.</p>

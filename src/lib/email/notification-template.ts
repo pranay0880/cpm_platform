@@ -22,6 +22,7 @@ export const EMAILED_TYPES: ReadonlySet<NotificationType> = new Set<Notification
   'assigned',
   'mention',
   'approval_needed',
+  'rejected',
   'ready_to_close',
   'due_soon',
   'overdue',
@@ -38,7 +39,17 @@ function lines(input: NotificationEmailInput): { title: string; summary: string 
     case 'approval_needed':
       return {
         title: `Needs your approval: ${item}`,
-        summary: `${actor} moved this to ${input.detail ?? 'a status'} that needs a Manager's approval.`,
+        summary: `${actor} moved this to ${input.detail ?? 'a status'}, which needs approval by a Manager or the project's Scrum Master.`,
+      };
+    case 'approved':
+      return {
+        title: `Approved: ${item}`,
+        summary: `${actor} approved this${input.detail ? ` and moved it to ${input.detail}` : ''}.`,
+      };
+    case 'rejected':
+      return {
+        title: `Rejected: ${item}`,
+        summary: `${actor} rejected this${input.detail ? ` and sent it back to ${input.detail}` : ''}. Their reason is below.`,
       };
     case 'ready_to_close':
       return {

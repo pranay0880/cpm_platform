@@ -63,12 +63,12 @@ function StatusBadge({ released }: { released: boolean }) {
 
 async function ReleasesView({ code, filter }: { code: Promise<string>; filter: Promise<ReleaseFilter | null> }) {
   const user = await requireUser();
-  const canCreate = canManageReleases(user);
   const projectCode = decodeURIComponent(await code);
   const [data, activeFilter] = await Promise.all([getProjectReleases(projectCode), filter]);
   if (!data) {
     notFound();
   }
+  const canCreate = canManageReleases(user, data.project);
   const releases = data.releases.filter((release) => {
     const released = release.state === 'released';
     return activeFilter === null || (activeFilter === 'released') === released;

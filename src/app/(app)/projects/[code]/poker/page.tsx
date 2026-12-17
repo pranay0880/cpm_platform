@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { requireUser } from '@/lib/auth/dal';
 import { canRunPoker } from '@/lib/auth/permissions';
+import { getProjectRoles } from '@/lib/services/project-roles';
 import { getPokerSetup, listPokerSessions } from '@/lib/services/poker';
 import { formatDateTime } from '@/lib/format';
 import { ProjectTabs } from '@/components/projects/project-tabs';
@@ -33,7 +34,7 @@ async function PokerHome({ code, ended }: { code: Promise<string>; ended: Promis
   const user = await requireUser();
   const projectCode = decodeURIComponent(await code);
   const endedId = await ended;
-  const canRun = canRunPoker(user);
+  const canRun = canRunPoker(user, await getProjectRoles(projectCode));
   const [list, setup] = await Promise.all([
     listPokerSessions(projectCode),
     canRun ? getPokerSetup(projectCode) : Promise.resolve(null),

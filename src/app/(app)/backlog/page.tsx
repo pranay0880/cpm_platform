@@ -64,7 +64,7 @@ async function AllBacklogs() {
           <div className="mt-2">
             <BacklogList
               idPrefix={backlog.project.projectCode}
-              sections={toListSections(backlog, canManageReleases(user))}
+              sections={toListSections(backlog, canManageReleases(user, backlog.project))}
               headingLevel={3}
             />
           </div>

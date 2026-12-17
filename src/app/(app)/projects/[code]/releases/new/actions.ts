@@ -5,6 +5,7 @@ import { MongoServerError, ObjectId } from 'mongodb';
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth/dal';
 import { canManageReleases } from '@/lib/auth/permissions';
+import { getProjectRoles } from '@/lib/services/project-roles';
 import { getDb } from '@/lib/db/mongo';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, ProjectDoc, ReleaseDoc } from '@/lib/db/types';
@@ -43,8 +44,8 @@ export async function createRelease(
   const values = Object.fromEntries(
     [...formData.entries()].filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
   );
-  if (!canManageReleases(user)) {
-    return { error: 'Only Managers and Scrum Masters can create releases.', values };
+  if (!canManageReleases(user, await getProjectRoles(projectCode))) {
+    return { error: 'Only a Manager or this project’s Scrum Master can create releases.', values };
   }
   const parsed = releaseInput.safeParse(values);
   if (!parsed.success) {

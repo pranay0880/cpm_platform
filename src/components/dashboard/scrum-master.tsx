@@ -108,9 +108,16 @@ export async function ScrumMasterPanels() {
   await io();
   const now = new Date();
   const data = await getScrumDashboard(user.id, now);
-  const scopeNote = data.allProjects
-    ? 'You aren’t set as Scrum Master on any project yet, so every project is shown.'
-    : null;
+  if (data.noProjects) {
+    return (
+      <Panel id="sprint-health" title="Sprint health" className="lg:col-span-2">
+        <p className="px-5 pb-5 text-sm text-zinc-700">
+          You aren’t Scrum Master of any project yet. A Manager adds you in a project’s Settings tab; its sprints,
+          team load and items ready to close then show here.
+        </p>
+      </Panel>
+    );
+  }
 
   return (
     <>
@@ -118,7 +125,6 @@ export async function ScrumMasterPanels() {
       <div className="grid grid-cols-1 gap-6 lg:col-span-2 lg:grid-cols-2">
         <Panel id="sprint-health" title="Sprint health" className="h-full">
           <div className="px-5 pb-5">
-            {scopeNote && <p className="mb-3 text-xs text-zinc-600">{scopeNote}</p>}
             {data.sprints.length === 0 ? (
               <p className="py-2 text-sm text-zinc-700">No active sprints. Start one from a project’s Backlog.</p>
             ) : (

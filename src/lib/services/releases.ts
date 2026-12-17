@@ -55,7 +55,7 @@ export interface ReleaseSummary {
 }
 
 export interface ProjectReleases {
-  project: { projectCode: string; name: string; description: string };
+  project: { projectCode: string; name: string; description: string; scrumMasterIds: string[] };
   releases: ReleaseSummary[];
 }
 
@@ -113,7 +113,12 @@ export async function getProjectReleases(projectCode: string): Promise<ProjectRe
   const countBySprint = new Map(sprintCounts.map((count) => [count._id.toHexString(), count.total]));
 
   return {
-    project: { projectCode: project.projectCode, name: project.name, description: project.description },
+    project: {
+      projectCode: project.projectCode,
+      name: project.name,
+      description: project.description,
+      scrumMasterIds: project.scrumMasterIds ?? [],
+    },
     releases: releases.map((release) => ({
       id: release._id.toHexString(),
       number: release.number,
