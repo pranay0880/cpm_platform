@@ -18,6 +18,7 @@ import {
 import type { PokerItemView, PokerView } from '@/lib/services/poker';
 import { cardLabel, cardName, POKER_CARDS } from '@/lib/poker/cards';
 import { TaskTypeIcon } from '@/components/tasks/task-icons';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
 /** How often an open session page checks for votes and moves by others. */
 const POLL_MS = 2000;
@@ -114,6 +115,7 @@ export function PokerRoom({ view }: { view: PokerView }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [accept, setAccept] = useState<number | null>(null);
+  const [confirmEnd, setConfirmEnd] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const endsAt = view.votingEndsAt ? Date.parse(view.votingEndsAt) : null;
   const secondsLeft = endsAt === null ? null : Math.max(0, Math.ceil((endsAt - now) / 1000));
@@ -205,17 +207,24 @@ export function PokerRoom({ view }: { view: PokerView }) {
           <button
             type="button"
             disabled={pending}
-            onClick={() => {
-              if (window.confirm('End this session? Items not estimated keep their current points.')) {
-                act(() => endSession(view.id));
-              }
-            }}
+            onClick={() => setConfirmEnd(true)}
             className={`${secondary} ml-auto`}
           >
             End session
           </button>
         )}
       </div>
+      <ConfirmDialog
+        open={confirmEnd}
+        title="End this session?"
+        message="Voting stops for everyone. Items that weren’t estimated keep their current points."
+        confirmLabel="End session"
+        onCancel={() => setConfirmEnd(false)}
+        onConfirm={() => {
+          setConfirmEnd(false);
+          act(() => endSession(view.id));
+        }}
+      />
       <p className="mt-1 text-sm text-zinc-700">
         Facilitator: {view.facilitator?.name ?? 'Former user'} ·{' '}
         <Link href={`/projects/${view.project.projectCode}/poker`} className="text-brand-800 hover:underline">

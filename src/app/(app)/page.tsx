@@ -5,6 +5,8 @@ import { AssignedToMe } from '@/components/dashboard/assigned-to-me';
 import { MyProgress } from '@/components/dashboard/my-progress';
 import { ScrumMasterPanels } from '@/components/dashboard/scrum-master';
 import { ManagerPanels } from '@/components/dashboard/manager';
+import { TodayCard } from '@/components/dashboard/today';
+import { MasonryGrid } from '@/components/ui/masonry-grid';
 
 export const metadata: Metadata = {
   title: 'Dashboard',
@@ -21,15 +23,11 @@ export default function DashboardPage({ searchParams }: PageProps<'/'>) {
   return (
     <main className="w-full flex-1 px-6 py-6">
       <h1 className="text-2xl font-semibold text-zinc-900">Dashboard</h1>
-      <div className="mt-5 grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
-        <Panel id="introduction" title="Introduction">
-          <div className="space-y-2 px-4 py-5 text-sm text-zinc-800">
-            <p className="font-medium text-zinc-900">Welcome to AAPMOR Project Hub</p>
-            <p>
-              Every project is visible to everyone. You can update the tasks assigned to you, and anyone can move a task
-              between the backlog and a sprint. Your role decides what else you can change.
-            </p>
-          </div>
+      <MasonryGrid className="mt-5">
+        <Panel id="today" title="Today">
+          <Suspense fallback={<p className="px-5 pb-5 text-sm text-zinc-600">Loading your day…</p>}>
+            <TodayCard />
+          </Suspense>
         </Panel>
 
         <Panel id="assigned" title="Assigned to Me">
@@ -49,7 +47,7 @@ export default function DashboardPage({ searchParams }: PageProps<'/'>) {
         <Suspense fallback={<p className="text-sm text-zinc-600">Loading your progress…</p>}>
           <MyProgress />
         </Suspense>
-      </div>
+      </MasonryGrid>
     </main>
   );
 }

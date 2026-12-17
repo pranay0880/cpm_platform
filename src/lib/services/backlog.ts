@@ -12,7 +12,9 @@ export interface BacklogRow {
   type: TaskType;
   priority: TaskPriority;
   status: ProjectStatus | null;
+  assigneeId: string | null;
   assigneeName: string | null;
+  assigneeAvatar: string | null;
   storyPoints: number | null;
   epicTitle: string | null;
 }
@@ -79,7 +81,9 @@ export async function getProjectBacklog(projectCode: string): Promise<ProjectBac
     type: task.type,
     priority: task.priority,
     status: statusById.get(task.statusId) ?? null,
+    assigneeId: task.assigneeId ?? null,
     assigneeName: task.assigneeId ? (nameById.get(task.assigneeId) ?? null) : null,
+    assigneeAvatar: task.assigneeId ? (people.get(task.assigneeId)?.avatar ?? null) : null,
     storyPoints: task.storyPoints ?? null,
     epicTitle: task.epicId ? (epicById.get(task.epicId.toHexString()) ?? null) : null,
   });

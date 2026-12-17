@@ -16,6 +16,7 @@ import { TaskSidePanel } from '@/components/board/task-side-panel';
 import { TaskDetail } from '@/components/tasks/task-detail';
 import { LeaveForm } from '@/components/calendar/leave-form';
 import { ConfirmAction } from '@/components/ui/confirm-action';
+import { Avatar } from '@/components/people/avatar';
 import { listActivePeople } from '@/lib/authx/directory';
 import { describeLeave } from '@/lib/services/leave';
 import { formatDueDate } from '@/lib/tasks/due-date';
@@ -39,14 +40,16 @@ const KIND_LABELS: Record<CalendarEventKind, string> = {
   deadline: 'Project deadline',
   leave: 'On leave',
 };
+/** Event chips: a soft fill, a hairline border and a coloured left edge per kind. */
 const KIND_STYLES: Record<CalendarEventKind, string> = {
-  due: 'bg-white border-zinc-200 text-zinc-900',
-  sprint_start: 'bg-brand-50 border-brand-200 text-brand-900',
-  sprint_end: 'bg-brand-100 border-brand-300 text-brand-900',
-  release: 'bg-teal-50 border-teal-200 text-teal-900',
-  deadline: 'bg-amber-50 border-amber-300 text-amber-950',
-  leave: 'bg-green-50 border-green-200 text-green-900',
+  due: 'bg-white border-zinc-200 border-l-zinc-400 text-zinc-900',
+  sprint_start: 'bg-violet-50 border-violet-100 border-l-violet-500 text-violet-950',
+  sprint_end: 'bg-violet-100 border-violet-200 border-l-violet-700 text-violet-950',
+  release: 'bg-teal-50 border-teal-100 border-l-teal-500 text-teal-950',
+  deadline: 'bg-amber-50 border-amber-200 border-l-amber-500 text-amber-950',
+  leave: 'bg-green-50 border-green-100 border-l-green-600 text-green-950',
 };
+const OVERDUE_STYLE = 'bg-red-50 border-red-200 border-l-red-600 text-red-950';
 /** A shape per kind, so kinds differ by more than colour. */
 const KIND_MARKS: Record<Exclude<CalendarEventKind, 'due'>, string> = {
   sprint_start: '▶',
@@ -166,7 +169,7 @@ async function CalendarView({ searchParams }: { searchParams: Props['searchParam
         <a
           href={event.href}
           title={`${KIND_LABELS.leave}: ${event.title}`}
-          className={`flex min-w-0 items-center gap-1 rounded border px-1.5 py-0.5 text-xs hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 ${KIND_STYLES.leave}`}
+          className={`flex min-w-0 items-center gap-1.5 rounded-md border border-l-[3px] px-1.5 py-1 text-xs shadow-[0_1px_0_rgb(0_0_0/0.02)] hover:brightness-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 ${KIND_STYLES.leave}`}
         >
           <span aria-hidden="true">{KIND_MARKS.leave}</span>
           <span className="truncate">
@@ -188,8 +191,8 @@ async function CalendarView({ searchParams }: { searchParams: Props['searchParam
         title={`${label} · ${event.projectName}${overdue ? ' · overdue' : ''}${event.done ? ' · done' : ''}${
           event.assigneeOnLeave ? ' · assignee on leave that day' : ''
         }`}
-        className={`flex min-w-0 items-center gap-1 rounded border px-1.5 py-0.5 text-xs hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 ${
-          overdue ? 'border-red-300 bg-red-50 text-red-900' : KIND_STYLES[event.kind]
+        className={`flex min-w-0 items-center gap-1.5 rounded-md border border-l-[3px] px-1.5 py-1 text-xs shadow-[0_1px_0_rgb(0_0_0/0.02)] hover:brightness-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 ${
+          overdue ? OVERDUE_STYLE : KIND_STYLES[event.kind]
         } ${event.taskCode === openTask ? 'ring-2 ring-brand-600' : ''}`}
       >
         {event.kind === 'due' && event.taskType ? (
@@ -216,32 +219,64 @@ async function CalendarView({ searchParams }: { searchParams: Props['searchParam
     );
   };
 
+  const countOf = (kinds: CalendarEventKind[]) => monthEvents.filter((event) => kinds.includes(event.kind)).length;
+  const glance: { label: string; value: number; tone: string }[] = [
+    { label: 'due', value: countOf(['due']), tone: 'bg-white text-zinc-800 ring-zinc-200' },
+    { label: 'overdue', value: overdueCount, tone: 'bg-red-50 text-red-900 ring-red-200' },
+    {
+      label: 'sprint dates',
+      value: countOf(['sprint_start', 'sprint_end']),
+      tone: 'bg-violet-50 text-violet-900 ring-violet-200',
+    },
+    { label: 'releases', value: countOf(['release']), tone: 'bg-teal-50 text-teal-900 ring-teal-200' },
+    { label: 'deadlines', value: countOf(['deadline']), tone: 'bg-amber-50 text-amber-950 ring-amber-200' },
+    {
+      label: 'on leave',
+      value: new Set(monthLeaves.map((leave) => leave.personId)).size,
+      tone: 'bg-green-50 text-green-900 ring-green-200',
+    },
+  ];
+  const navButton =
+    'flex h-9 w-9 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-700 shadow-tile hover:bg-zinc-50 hover:text-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700';
+
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-zinc-900">Calendar</h1>
-          <p className="mt-0.5 text-sm text-zinc-700">
-            Due dates, sprints, releases, project deadlines and leave.
-            {overdueCount > 0 && (
-              <span className="ml-1 font-semibold text-red-800">
-                {overdueCount} overdue {overdueCount === 1 ? 'ticket' : 'tickets'} this month.
-              </span>
-            )}
-          </p>
+          <p className="text-sm text-zinc-600">Calendar</p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-bold text-zinc-900" aria-live="polite">
+              {monthTitle.format(monthStart)}
+            </h1>
+            <div className="flex items-center gap-1.5">
+              <Link href={hrefFor({ month: monthParam(previous) })} className={navButton}>
+                <span aria-hidden="true">‹</span>
+                <span className="sr-only">Previous month</span>
+              </Link>
+              <Link href={hrefFor({ month: monthParam(following) })} className={navButton}>
+                <span aria-hidden="true">›</span>
+                <span className="sr-only">Next month</span>
+              </Link>
+              <Link
+                href={hrefFor({ month: null })}
+                aria-current={monthParam(monthStart) === monthParam(today) ? 'date' : undefined}
+                className="rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-sm font-medium text-zinc-800 shadow-tile hover:bg-zinc-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 aria-[current=date]:border-brand-200 aria-[current=date]:bg-brand-50 aria-[current=date]:text-brand-900"
+              >
+                Today
+              </Link>
+            </div>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <nav aria-label="Whose work">
-            <ul className="flex gap-1">
+            <ul className="flex rounded-full bg-zinc-100 p-1">
               {(['mine', 'all'] as const).map((value) => (
                 <li key={value}>
                   <Link
                     href={hrefFor({ scope: value })}
                     aria-current={value === scope ? 'page' : undefined}
-                    className={`inline-block rounded-full px-3 py-1 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 ${
-                      value === scope
-                        ? 'bg-brand-700 font-semibold text-white'
-                        : 'bg-zinc-100 text-zinc-800 hover:bg-zinc-200'
+                    className={`inline-block rounded-full px-3.5 py-1 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 ${
+                      value === scope ? 'bg-white text-brand-900 shadow-tile' : 'text-zinc-700 hover:text-zinc-900'
                     }`}
                   >
                     {value === 'mine' ? 'My work' : 'Everyone'}
@@ -250,30 +285,48 @@ async function CalendarView({ searchParams }: { searchParams: Props['searchParam
               ))}
             </ul>
           </nav>
-          <form action="/calendar" className="flex items-center gap-2">
+          <form action="/calendar" className="flex items-center gap-1.5">
             {monthParam(monthStart) !== monthParam(today) && (
               <input type="hidden" name="month" value={monthParam(monthStart)} />
             )}
             {scope === 'all' && <input type="hidden" name="scope" value="all" />}
-            <label htmlFor="calendar-project" className="text-sm text-zinc-800">
+            <label htmlFor="calendar-project" className="sr-only">
               Project
             </label>
-            <select
-              id="calendar-project"
-              name="project"
-              defaultValue={project?.code ?? ''}
-              className="rounded-md border border-zinc-300 px-2 py-1 text-sm text-zinc-900"
-            >
-              <option value="">All projects</option>
-              {projects.map((item) => (
-                <option key={item.code} value={item.code}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
+            <span className="relative inline-flex items-center">
+              <select
+                id="calendar-project"
+                name="project"
+                defaultValue={project?.code ?? ''}
+                className="appearance-none rounded-full border border-zinc-200 bg-white py-1.5 pr-9 pl-4 text-sm text-zinc-900 shadow-tile focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+              >
+                <option value="">All projects</option>
+                {projects.map((item) => (
+                  <option key={item.code} value={item.code}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+              <svg
+                aria-hidden="true"
+                width="12"
+                height="12"
+                viewBox="0 0 12 12"
+                className="pointer-events-none absolute right-3.5 text-zinc-500"
+              >
+                <path
+                  d="M3 4.5 6 7.5l3-3"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
             <button
               type="submit"
-              className="rounded-md border border-zinc-300 bg-white px-3 py-1 text-sm font-medium text-zinc-800 hover:bg-zinc-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+              className="rounded-full bg-brand-700 px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2"
             >
               Show
             </button>
@@ -281,146 +334,146 @@ async function CalendarView({ searchParams }: { searchParams: Props['searchParam
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Link
-          href={hrefFor({ month: monthParam(previous) })}
-          className="rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-sm text-zinc-800 hover:bg-zinc-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
-        >
-          <span aria-hidden="true">‹ </span>Previous<span className="sr-only"> month</span>
-        </Link>
-        <Link
-          href={hrefFor({ month: null })}
-          className="rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-sm text-zinc-800 hover:bg-zinc-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
-        >
-          Today
-        </Link>
-        <Link
-          href={hrefFor({ month: monthParam(following) })}
-          className="rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-sm text-zinc-800 hover:bg-zinc-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
-        >
-          Next<span className="sr-only"> month</span>
-          <span aria-hidden="true"> ›</span>
-        </Link>
-        <h2 className="ml-2 text-lg font-semibold text-zinc-900" aria-live="polite">
-          {monthTitle.format(monthStart)}
-        </h2>
+      {/* This month at a glance. */}
+      <ul aria-label="This month" className="mt-4 flex flex-wrap gap-2">
+        {glance
+          .filter((item) => item.value > 0 || item.label === 'due')
+          .map((item) => (
+            <li key={item.label} className={`rounded-full px-3 py-1 text-xs ring-1 ${item.tone}`}>
+              <span className="text-sm font-bold tabular-nums">{item.value}</span> {item.label}
+            </li>
+          ))}
+      </ul>
+
+      {/* Month grid (tablet and up). */}
+      <div className="mt-4 hidden overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-tile md:block">
+        <table className="w-full table-fixed border-collapse">
+          <caption className="sr-only">
+            {monthTitle.format(monthStart)}, {scope === 'mine' ? 'my work' : 'everyone'}
+            {project ? `, ${project.name}` : ''}
+          </caption>
+          <thead>
+            <tr>
+              {WEEKDAYS.map((day, index) => (
+                <th
+                  key={day}
+                  scope="col"
+                  className={`px-3 py-2.5 text-left text-xs font-semibold tracking-wide uppercase ${index >= 5 ? 'text-zinc-500' : 'text-zinc-600'}`}
+                >
+                  {day}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {Array.from({ length: days.length / 7 }, (_, week) => (
+              <tr key={week}>
+                {days.slice(week * 7, week * 7 + 7).map((day, index) => {
+                  const key = day.toISOString().slice(0, 10);
+                  const inMonth = day.getUTCMonth() === monthStart.getUTCMonth();
+                  const isToday = key === todayKey;
+                  const weekend = index >= 5;
+                  const dayEvents = byDay.get(key) ?? [];
+                  const shown = dayEvents.slice(0, CELL_LIMIT);
+                  const hidden = dayEvents.slice(CELL_LIMIT);
+                  return (
+                    <td
+                      key={key}
+                      aria-current={isToday ? 'date' : undefined}
+                      className={`h-32 border border-zinc-100 p-1.5 align-top transition-colors hover:bg-brand-50/30 ${
+                        isToday ? 'bg-brand-50/50' : !inMonth ? 'bg-zinc-50/70' : weekend ? 'bg-zinc-50/40' : 'bg-white'
+                      }`}
+                    >
+                      <p className="flex items-center gap-1.5 px-0.5">
+                        <span
+                          className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-xs font-semibold tabular-nums ${
+                            isToday ? 'bg-brand-700 text-white shadow-sm' : inMonth ? 'text-zinc-800' : 'text-zinc-400'
+                          }`}
+                        >
+                          {day.getUTCDate()}
+                        </span>
+                        {isToday && <span className="text-[11px] font-semibold text-brand-800">Today</span>}
+                        {dayEvents.length > 0 && !isToday && (
+                          <span className="sr-only">{`, ${dayEvents.length} items`}</span>
+                        )}
+                      </p>
+                      <ul className="mt-1 space-y-1">
+                        {shown.map((event) => (
+                          <li key={event.id}>{eventLink(event, true)}</li>
+                        ))}
+                      </ul>
+                      {hidden.length > 0 && (
+                        <details className="mt-1">
+                          <summary className="cursor-pointer rounded-md px-1 text-xs font-semibold text-brand-800 hover:bg-brand-50">
+                            {hidden.length} more
+                          </summary>
+                          <ul className="mt-1 space-y-1">
+                            {hidden.map((event) => (
+                              <li key={event.id}>{eventLink(event, true)}</li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
 
-      <ul className="mt-3 flex flex-wrap gap-3 text-xs text-zinc-700" aria-label="Legend">
-        <li className="flex items-center gap-1">
-          <span className="inline-block size-3 rounded border border-zinc-300 bg-white" aria-hidden="true" /> Ticket due
-        </li>
-        <li className="flex items-center gap-1">
-          <span className="inline-block size-3 rounded border border-red-300 bg-red-50" aria-hidden="true" /> Overdue
-        </li>
-        <li>
-          <span aria-hidden="true">▶ </span>Sprint starts
-        </li>
-        <li>
-          <span aria-hidden="true">■ </span>Sprint ends
-        </li>
-        <li>
-          <span aria-hidden="true">◆ </span>Release
-        </li>
-        <li>
-          <span aria-hidden="true">⚑ </span>Project deadline
-        </li>
-        <li className="flex items-center gap-1">
-          <span
-            className="inline-flex size-3.5 items-center justify-center rounded border border-green-200 bg-green-50 text-[9px] text-green-900"
-            aria-hidden="true"
-          >
-            ◐
-          </span>{' '}
-          On leave
-        </li>
-        <li>
-          <span aria-hidden="true" className="font-semibold text-amber-800">
-            ⚠{' '}
+      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-zinc-700" aria-label="Legend">
+        {(
+          [
+            ['due', 'Ticket due', null],
+            ['overdue', 'Overdue', null],
+            ['sprint_start', 'Sprint starts', KIND_MARKS.sprint_start],
+            ['sprint_end', 'Sprint ends', KIND_MARKS.sprint_end],
+            ['release', 'Release', KIND_MARKS.release],
+            ['deadline', 'Project deadline', KIND_MARKS.deadline],
+            ['leave', 'On leave', KIND_MARKS.leave],
+          ] as const
+        ).map(([kind, label, mark]) => (
+          <li key={kind} className="flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className={`inline-flex h-4 w-5 items-center justify-center rounded-[4px] border border-l-[3px] text-[9px] ${
+                kind === 'overdue' ? OVERDUE_STYLE : KIND_STYLES[kind]
+              }`}
+            >
+              {mark}
+            </span>
+            {label}
+          </li>
+        ))}
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="font-semibold text-amber-700">
+            ⚠
           </span>
           Due while the assignee is on leave
         </li>
       </ul>
 
-      {/* Month grid (tablet and up). */}
-      <table className="mt-3 hidden w-full table-fixed border-collapse md:table">
-        <caption className="sr-only">
-          {monthTitle.format(monthStart)}, {scope === 'mine' ? 'my work' : 'everyone'}
-          {project ? `, ${project.name}` : ''}
-        </caption>
-        <thead>
-          <tr>
-            {WEEKDAYS.map((day) => (
-              <th key={day} scope="col" className="pb-1 text-left text-xs font-semibold text-zinc-600">
-                {day}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {Array.from({ length: days.length / 7 }, (_, week) => (
-            <tr key={week}>
-              {days.slice(week * 7, week * 7 + 7).map((day) => {
-                const key = day.toISOString().slice(0, 10);
-                const inMonth = day.getUTCMonth() === monthStart.getUTCMonth();
-                const isToday = key === todayKey;
-                const dayEvents = byDay.get(key) ?? [];
-                const shown = dayEvents.slice(0, CELL_LIMIT);
-                const hidden = dayEvents.slice(CELL_LIMIT);
-                return (
-                  <td
-                    key={key}
-                    aria-current={isToday ? 'date' : undefined}
-                    className={`h-28 border border-zinc-200 p-1 align-top ${inMonth ? 'bg-white' : 'bg-zinc-50'} ${
-                      isToday ? 'outline outline-2 -outline-offset-2 outline-brand-600' : ''
-                    }`}
-                  >
-                    <p
-                      className={`text-xs font-semibold ${
-                        isToday ? 'text-brand-800' : inMonth ? 'text-zinc-800' : 'text-zinc-500'
-                      }`}
-                    >
-                      {day.getUTCDate()}
-                      {isToday && <span className="ml-1 font-normal">Today</span>}
-                    </p>
-                    <ul className="mt-1 space-y-0.5">
-                      {shown.map((event) => (
-                        <li key={event.id}>{eventLink(event, true)}</li>
-                      ))}
-                    </ul>
-                    {hidden.length > 0 && (
-                      <details className="mt-0.5">
-                        <summary className="cursor-pointer text-xs font-medium text-brand-800">
-                          + {hidden.length} more
-                        </summary>
-                        <ul className="mt-0.5 space-y-0.5">
-                          {hidden.map((event) => (
-                            <li key={event.id}>{eventLink(event, true)}</li>
-                          ))}
-                        </ul>
-                      </details>
-                    )}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
       {/* Agenda (phones): only days with something on them. */}
-      <div className="mt-3 md:hidden">
+      <div className="mt-4 md:hidden">
         {monthEvents.length === 0 ? (
-          <p className="rounded-md bg-zinc-50 px-4 py-3 text-sm text-zinc-800">Nothing dated this month.</p>
+          <p className="rounded-xl border border-dashed border-zinc-300 bg-zinc-50/60 px-4 py-6 text-center text-sm text-zinc-700">
+            Nothing dated this month.
+          </p>
         ) : (
           <ol className="space-y-3">
             {[...new Set(monthEvents.map((event) => event.day))].map((key) => (
-              <li key={key}>
-                <h3 className={`text-sm font-semibold ${key === todayKey ? 'text-brand-800' : 'text-zinc-900'}`}>
+              <li key={key} className="rounded-xl border border-zinc-200/80 bg-white p-3 shadow-tile">
+                <h3
+                  className={`flex items-center gap-2 text-sm font-semibold ${key === todayKey ? 'text-brand-800' : 'text-zinc-900'}`}
+                >
                   {agendaDay.format(new Date(`${key}T00:00:00Z`))}
-                  {key === todayKey && ' · Today'}
+                  {key === todayKey && (
+                    <span className="rounded-full bg-brand-700 px-2 py-0.5 text-[11px] text-white">Today</span>
+                  )}
                 </h3>
-                <ul className="mt-1 space-y-1">
+                <ul className="mt-2 space-y-1">
                   {(byDay.get(key) ?? []).map((event) => (
                     <li key={event.id}>{eventLink(event, false)}</li>
                   ))}
@@ -432,59 +485,83 @@ async function CalendarView({ searchParams }: { searchParams: Props['searchParam
       </div>
 
       {events.length === 0 && (
-        <p className="mt-3 hidden rounded-md bg-zinc-50 px-4 py-3 text-sm text-zinc-800 md:block">
+        <p className="mt-3 hidden rounded-xl border border-dashed border-zinc-300 bg-zinc-50/60 px-4 py-3 text-sm text-zinc-700 md:block">
           Nothing dated {scope === 'mine' ? 'for you ' : ''}this month. Give tickets a due date, or set sprint, release
           and project dates, and they appear here.
         </p>
       )}
 
-      <section aria-labelledby="leave-heading" className="mt-8">
-        <h2 id="leave-heading" className="text-base font-semibold text-zinc-900">
-          Leave in {monthTitle.format(monthStart)}
-        </h2>
-        <p className="mt-0.5 text-sm text-zinc-700">
-          For planning only: formal leave still goes through HR. Anyone can add leave for anyone; it can be removed by
-          the person on leave, whoever added it, or a Manager.
-        </p>
-        <details className="mt-3 rounded-md border border-zinc-200 px-4 py-3">
-          <summary className="cursor-pointer text-sm font-semibold text-brand-800">Add leave</summary>
-          <LeaveForm
-            people={people.map((person) => ({ id: person.id, name: person.name }))}
-            defaultPersonId={user.id}
-            action={addLeaveAction}
-          />
+      <section
+        aria-labelledby="leave-heading"
+        className="mt-8 rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-tile sm:p-6"
+      >
+        <div className="flex flex-wrap items-start gap-4">
+          <span
+            aria-hidden="true"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-green-50 text-lg text-green-800 ring-1 ring-green-200"
+          >
+            {KIND_MARKS.leave}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 id="leave-heading" className="text-base font-bold text-zinc-900">
+              Leave in {monthTitle.format(monthStart)}
+            </h2>
+            <p className="mt-0.5 text-sm text-zinc-600">
+              For planning only; formal leave still goes through HR. Anyone can add leave for anyone. It can be removed
+              by the person on leave, whoever added it, or a Manager.
+            </p>
+          </div>
+          <span className="rounded-full bg-green-50 px-2.5 py-1 text-xs font-semibold text-green-900 ring-1 ring-green-200">
+            {monthLeaves.length} {monthLeaves.length === 1 ? 'entry' : 'entries'}
+          </span>
+        </div>
+
+        <details className="group mt-4 rounded-xl border border-zinc-200 bg-zinc-50/60 open:bg-white">
+          <summary className="list-none cursor-pointer rounded-xl px-4 py-2.5 text-sm font-semibold text-brand-800 hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700">
+            <span aria-hidden="true" className="mr-1.5 inline-block transition-transform group-open:rotate-45">
+              ＋
+            </span>
+            Add leave
+          </summary>
+          <div className="px-4 pb-4">
+            <LeaveForm
+              people={people.map((person) => ({ id: person.id, name: person.name }))}
+              defaultPersonId={user.id}
+              action={addLeaveAction}
+            />
+          </div>
         </details>
+
         {monthLeaves.length === 0 ? (
-          <p className="mt-3 text-sm text-zinc-700">
+          <p className="mt-4 text-sm text-zinc-600">
             No leave {scope === 'mine' || project ? 'for these people ' : ''}this month.
           </p>
         ) : (
-          <ul className="mt-3 divide-y divide-zinc-100 rounded-md border border-zinc-200">
+          <ul className="mt-4 grid gap-3 lg:grid-cols-2">
             {monthLeaves.map((leave) => {
               const single = leave.start.getTime() === leave.end.getTime();
               return (
                 <li
                   key={leave.id}
                   id={`leave-${leave.id}`}
-                  className="flex scroll-mt-20 flex-wrap items-start justify-between gap-3 px-4 py-3 target:bg-green-50"
+                  className="flex scroll-mt-20 flex-wrap items-start gap-3 rounded-xl border border-zinc-200 bg-white p-4 transition target:border-green-300 target:bg-green-50 target:ring-2 target:ring-green-200"
                 >
-                  <div className="min-w-0 text-sm">
-                    <p className="font-medium text-zinc-900">
-                      <span aria-hidden="true" className="text-green-800">
-                        {KIND_MARKS.leave}{' '}
-                      </span>
+                  <Avatar userId={leave.personId} name={leave.personName} />
+                  <div className="min-w-0 flex-1 text-sm">
+                    <p className="font-semibold text-zinc-900">
                       <Link href={`/people/${leave.personId}`} className="hover:underline">
                         {leave.personName}
                       </Link>
-                      <span className="font-normal text-zinc-800">
-                        {' · '}
+                    </p>
+                    <p className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium text-green-900 ring-1 ring-green-200">
                         {single
                           ? formatDueDate(leave.start)
                           : `${formatDueDate(leave.start)} – ${formatDueDate(leave.end)}`}
                       </span>
+                      <span className="text-xs text-zinc-700">{describeLeave(leave)}</span>
                     </p>
-                    <p className="text-zinc-700">{describeLeave(leave)}</p>
-                    <p className="text-xs text-zinc-600">Added by {leave.createdByName}</p>
+                    <p className="mt-1 text-xs text-zinc-500">Added by {leave.createdByName}</p>
                   </div>
                   {canRemoveLeave(user, leave) && (
                     <ConfirmAction

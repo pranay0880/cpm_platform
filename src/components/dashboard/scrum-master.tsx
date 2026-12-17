@@ -103,7 +103,7 @@ function SprintCard({ sprint }: { sprint: SprintHealth }) {
 
       {sprint.burndown && sprint.burndown.length > 1 && (
         <>
-          <div className="mt-5 rounded-xl border border-zinc-200 bg-white p-4">
+          <div className="mt-5 rounded-xl border border-zinc-200/70 bg-white p-4 shadow-tile">
             <h4 className="text-sm font-semibold text-zinc-900">Burndown</h4>
             <p className="mt-0.5 text-xs text-zinc-600">Points left each day against the ideal line to zero.</p>
             <div className="mt-3">

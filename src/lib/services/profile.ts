@@ -45,6 +45,16 @@ export interface ProfileActivity {
   target: { label: string; href: string | null };
   /** What changed, when it's short enough to show: "In Progress → In Review". */
   detail: string | null;
+  /** The logged action, e.g. "task.status_changed"; picks the timeline icon. */
+  action: ActivityDoc['action'];
+  /** For status changes: both statuses, so they can be drawn as board-coloured pills. */
+  statusChange: { from: ActivityStatus; to: ActivityStatus } | null;
+}
+
+export interface ActivityStatus {
+  id: string;
+  name: string;
+  category: StatusCategory;
 }
 
 /** One calendar day (company time zone) of the person's assigned work, with running totals for the month. */
@@ -359,6 +369,16 @@ export async function getUserProfile(
         return { label: 'an item', href: null };
     }
   };
+  const statusChangeOf = (entry: ActivityDoc): ProfileActivity['statusChange'] => {
+    if (entry.action !== 'task.status_changed') return null;
+    const side = (statusId: unknown): ActivityStatus => {
+      const status = statusIn(entry.projectId, statusId);
+      return status
+        ? { id: status.id, name: status.name, category: status.category }
+        : { id: '', name: 'Unknown', category: 'todo' };
+    };
+    return { from: side(entry.before?.statusId), to: side(entry.after?.statusId) };
+  };
   const detailOf = (entry: ActivityDoc): string | null => {
     switch (entry.action) {
       case 'task.status_changed': {
@@ -420,6 +440,8 @@ export async function getUserProfile(
           verb: VERBS[entry.action] ?? 'changed',
           target: targetOf(entry),
           detail: detailOf(entry),
+          action: entry.action,
+          statusChange: statusChangeOf(entry),
         }))
       : null,
     activityHasMore,

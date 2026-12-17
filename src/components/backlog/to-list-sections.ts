@@ -52,6 +52,8 @@ export function toListSections(backlog: ProjectBacklog, canManageSprints = false
     return {
       id: section.sprintId ?? 'backlog',
       name: section.name,
+      state: section.state,
+      dates,
       meta: [STATE_LABELS[section.state], dates].filter(Boolean).join(' · '),
       goal: section.goal,
       points: section.points,

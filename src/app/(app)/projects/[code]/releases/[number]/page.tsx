@@ -122,7 +122,7 @@ async function ReleaseContent({ params, view }: { params: Props['params']; view:
         </div>
       )}
 
-      <div className="mt-5 max-w-3xl rounded-xl border border-zinc-200 bg-white p-4">
+      <div className="mt-5 max-w-3xl rounded-xl border border-zinc-200/70 bg-white p-4 shadow-tile">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-sm font-semibold text-zinc-900">Progress</h2>
           <p className="text-sm text-zinc-700">

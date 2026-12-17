@@ -42,8 +42,9 @@ function Panel({
   children: ReactNode;
 }) {
   return (
-    <section aria-labelledby={id} className="mt-6 rounded-2xl border border-zinc-200 bg-zinc-50/60 p-5">
-      <h2 id={id} className="text-base font-semibold text-zinc-900">
+    <section aria-labelledby={id} className="card mt-6 p-5">
+      <h2 id={id} className="flex items-center gap-2 text-base font-bold text-zinc-900">
+        <span aria-hidden="true" className="h-2 w-2 rounded-full bg-brand-600" />
         {title}
       </h2>
       {subtitle && <p className="mt-0.5 text-sm text-zinc-600">{subtitle}</p>}
@@ -230,7 +231,7 @@ function SprintDashboard({ panel, projectCode }: { panel: SprintPanel; projectCo
         />
       </dl>
       <CompletionBar panel={panel} />
-      <div className="mt-6 rounded-xl border border-zinc-200 bg-white p-4 sm:p-5">
+      <div className="mt-6 rounded-xl border border-zinc-200/70 bg-white p-4 shadow-tile sm:p-5">
         <h3 className="text-sm font-semibold text-zinc-900">Burndown</h3>
         <p className="mt-0.5 text-xs text-zinc-600">
           Story points left at the end of each day, against the ideal straight line to zero.
@@ -256,6 +257,10 @@ async function ReportsView({ code, sprint }: { code: Promise<string>; sprint: Pr
   }
   const { current } = report;
   const completedCount = report.velocity.filter((bar) => !bar.inProgress).length;
+  const lastCompleted = report.velocity.filter((bar) => !bar.inProgress).at(-1) ?? null;
+  const inProgress = report.velocity.find((bar) => bar.inProgress) ?? null;
+  const shareOf = (bar: { committed: number | null; completed: number }) =>
+    bar.committed ? `${Math.round((bar.completed / bar.committed) * 100)}% of ${bar.committed}` : undefined;
 
   return (
     <>
@@ -315,18 +320,50 @@ async function ReportsView({ code, sprint }: { code: Promise<string>; sprint: Pr
         subtitle={
           report.averageVelocity === null
             ? undefined
-            : `Average ${report.averageVelocity} points completed per sprint, over the last ${completedCount} completed ${
+            : `Points completed per sprint. The average covers the last ${completedCount} completed ${
                 completedCount === 1 ? 'sprint' : 'sprints'
-              }. A sprint in progress shows its points so far and isn’t counted in the average.`
+              }; a sprint in progress shows its points so far.`
         }
       >
         {report.velocity.length === 0 ? (
           <p className="mt-2 text-sm text-zinc-700">Velocity appears once a sprint has started.</p>
         ) : (
           <>
-            <div className="mt-4">
+            <dl className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-3">
+              <StatTile
+                label="Average velocity"
+                value={report.averageVelocity ?? '—'}
+                unit={report.averageVelocity === null ? undefined : 'pts / sprint'}
+                icon="trend"
+                tone="brand"
+                hint="Average points completed over the completed sprints shown"
+              />
+              <StatTile
+                label={lastCompleted ? `Last completed · ${lastCompleted.name}` : 'Last completed'}
+                value={lastCompleted?.completed ?? '—'}
+                unit={lastCompleted ? (shareOf(lastCompleted) ?? 'pts') : undefined}
+                icon="check"
+                tone="sky"
+                hint="Points done in the most recent completed sprint, and the share of its commitment"
+              />
+              {inProgress && (
+                <StatTile
+                  label={`In progress · ${inProgress.name}`}
+                  value={inProgress.completed}
+                  unit={shareOf(inProgress) ?? 'pts'}
+                  icon="play"
+                  hint="Points done so far in the active sprint, and the share of its commitment"
+                />
+              )}
+            </dl>
+            <div className="mt-5">
               <VelocityChart
-                data={report.velocity.map(({ name, committed, completed }) => ({ name, committed, completed }))}
+                data={report.velocity.map(({ name, committed, completed, inProgress: active }) => ({
+                  name,
+                  committed,
+                  completed,
+                  inProgress: active,
+                }))}
                 average={report.averageVelocity}
                 summary={`Velocity for the last ${report.velocity.length} sprints. Average ${report.averageVelocity ?? 0} points completed.`}
               />

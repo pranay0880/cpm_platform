@@ -22,8 +22,15 @@
   --color-canvas: #f5f4fb;
 
   --radius-card: 1.25rem;
-  --shadow-card: 0 1px 2px rgb(30 27 75 / 0.04), 0 8px 24px -12px rgb(30 27 75 / 0.12);
-  --shadow-pop: 0 12px 32px -12px rgb(30 27 75 / 0.25);
+  /*
+   * Soft floating shadow (as on the reference dashboards): a hairline contact shadow, plus a wide, diffused,
+   * blue-violet glow below the card. No hard edge.
+   */
+  --shadow-card:
+    0 1px 2px rgb(45 50 130 / 0.04), 0 6px 16px -8px rgb(45 50 130 / 0.1), 0 24px 56px -20px rgb(70 72 170 / 0.28);
+  /* The same float, smaller: KPI tiles and panels inside a card. */
+  --shadow-tile: 0 1px 2px rgb(45 50 130 / 0.04), 0 10px 24px -14px rgb(70 72 170 / 0.26);
+  --shadow-pop: 0 2px 4px rgb(45 50 130 / 0.06), 0 28px 64px -20px rgb(70 72 170 / 0.38);
 }
 
 @theme inline {
@@ -46,7 +53,8 @@ body {
 /* Shared surface for cards, panels and lists. */
 @utility card {
   border-radius: var(--radius-card);
-  border: 1px solid rgb(228 226 242);
+  /* Barely-there edge: the shadow, not a border, separates the card from the page. */
+  border: 1px solid rgb(236 234 248);
   background: #fff;
   box-shadow: var(--shadow-card);
 }
@@ -60,5 +68,110 @@ body {
   to {
     transform: none;
     opacity: 1;
+  }
+}
+
+/*
+ * Table header rows: one look everywhere. The soft lavender-grey of the canvas, medium-grey headings and a hairline
+ * under the row. In the base layer, so a table's own utilities (padding, borders) still win.
+ */
+@layer base {
+  thead th {
+    background-color: var(--color-canvas);
+    color: #52525b; /* zinc-600: 7:1 on the header colour */
+    border-bottom: 1px solid rgb(228 226 242);
+  }
+  /* Keep text off the edges of the shaded row when a table sets no side padding of its own. */
+  :where(table) :where(th, td):first-child {
+    padding-left: 0.75rem;
+  }
+  :where(table) :where(th, td):last-child {
+    padding-right: 0.75rem;
+  }
+}
+
+/*
+ * Scrollbars in the app's colours, everywhere (page, panels, side panel, menus): thin, a soft lavender thumb that
+ * turns brand purple on hover, no track. Standard properties for Chrome/Edge 121+ and Firefox; the ::-webkit rules
+ * cover Safari and older Chromium (newer Chrome ignores them once scrollbar-color is set).
+ */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #c9c1f7 transparent;
+  }
+  *:hover {
+    scrollbar-color: #a99ef2 transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background-color: #c9c1f7;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--color-brand-600);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  /* Windows High Contrast: let the system draw them. */
+  @media (forced-colors: active) {
+    * {
+      scrollbar-color: auto;
+    }
+  }
+}
+
+/*
+ * Disclosure toggles (<details>/<summary>): no browser triangle; a thin chevron that points right when closed and
+ * down when open, turning smoothly. Summaries that draw their own icon carry `list-none` and are left alone.
+ */
+@layer base {
+  summary {
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary:not(.list-none)::before {
+    content: '';
+    display: inline-block;
+    flex-shrink: 0;
+    width: 0.45em;
+    height: 0.45em;
+    margin: 0 0.6em 0.1em 0.15em;
+    border-right: 1.75px solid currentColor;
+    border-bottom: 1.75px solid currentColor;
+    opacity: 0.6;
+    transform: rotate(-45deg);
+    transition: transform 0.2s ease;
+  }
+  details[open] > summary:not(.list-none)::before {
+    transform: rotate(45deg) translate(-0.1em, -0.1em);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    summary::before {
+      transition: none;
+    }
+  }
+}
+
+/* Confirmation dialog entrance (components/ui/confirm-dialog.tsx). */
+@keyframes confirm-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }

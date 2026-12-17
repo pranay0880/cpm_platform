@@ -32,14 +32,18 @@ export function SideLink({
       href={href}
       aria-current={isCurrent ? 'page' : undefined}
       title={typeof children === 'string' ? children : undefined}
-      className={`flex items-center gap-3 rounded-xl px-3 py-2 ${RAIL_ROW} text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${
-        isCurrent ? 'bg-brand-100 text-brand-900' : 'text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900'
+      // Current page: a dark bar on the sidebar's left edge (rounded on its inner side), a light tint on the row,
+      // and dark text and icon. The bar sits in the scroller's 12px padding, flush with the edge.
+      className={`relative flex items-center gap-3 rounded-xl px-3 py-2 ${RAIL_ROW} text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${
+        isCurrent
+          ? 'font-semibold text-brand-900 before:absolute before:inset-y-1 before:-left-3 before:w-1 before:rounded-r-full before:bg-brand-800 bg-brand-50 hover:bg-brand-100'
+          : 'font-medium text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900'
       }`}
     >
       {icon && (
         <span
           aria-hidden="true"
-          className={`flex h-4 w-4 shrink-0 items-center justify-center ${isCurrent ? '' : 'text-zinc-500'}`}
+          className={`flex h-4 w-4 shrink-0 items-center justify-center ${isCurrent ? 'text-brand-800' : 'text-zinc-500'}`}
         >
           {icon}
         </span>

@@ -38,24 +38,28 @@ async function BacklogView({ code }: { code: Promise<string> }) {
   return (
     <>
       <LiveRefresh projectCode={projectCode} version={version} />
-      <p className="text-sm text-zinc-700">{data.project.name}</p>
+      <p className="text-sm text-zinc-600">{data.project.name}</p>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold text-zinc-900">Backlog</h1>
+        <h1 className="text-2xl font-bold text-zinc-900">Backlog</h1>
         {canManageReleases(user, data.project) && (
           <Link
             href={`/projects/${projectCode}/sprints/new`}
-            className="rounded-md bg-brand-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2"
+            className="inline-flex items-center gap-1.5 rounded-full bg-brand-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2"
           >
+            <span aria-hidden="true">＋</span>
             Create sprint
           </Link>
         )}
       </div>
       <ProjectTabs projectCode={projectCode} active="backlog" />
-      <p className="mt-3 text-sm text-zinc-700">
-        Drag items between a sprint and the backlog, or use the <span aria-hidden="true">⋯</span>
-        <span className="sr-only">Move</span> menu on a row. Sub-tasks move with their parent.
+      <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-brand-50/70 px-3 py-1 text-xs text-brand-900 ring-1 ring-brand-100">
+        <span aria-hidden="true">⋮⋮</span>
+        <span>
+          Drag items between a sprint and the backlog, or use the <span aria-hidden="true">⋯</span>
+          <span className="sr-only">Move</span> menu on a row. Sub-tasks move with their parent.
+        </span>
       </p>
-      <div className="mt-2">
+      <div className="mt-3">
         <BacklogList idPrefix={projectCode} sections={toListSections(data, canManageReleases(user, data.project))} />
       </div>
     </>

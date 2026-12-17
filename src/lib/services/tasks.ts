@@ -8,7 +8,7 @@ import type { UserRole } from '@/lib/auth/roles';
 import { PRIORITY_RANK, type TaskPriority, type TaskType } from '@/lib/tasks/constants';
 import { isAwaitingApproval, statusAfterApproval, statusAfterRejection } from '@/lib/tasks/approval';
 
-export const ASSIGNED_PAGE_SIZE = 10;
+export const ASSIGNED_PAGE_SIZE = 8;
 
 export interface AssignedTaskRow {
   id: string;

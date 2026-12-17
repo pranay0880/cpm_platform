@@ -50,6 +50,8 @@ export interface BoardLane {
   /** User id, or UNASSIGNED. */
   key: string;
   name: string;
+  /** The person's avatar (null for Unassigned, or initials). */
+  avatar: string | null;
   total: number;
   cardsByStatus: Record<string, BoardCard[]>;
 }
@@ -72,7 +74,7 @@ export interface Board {
   columns: (ProjectStatus & { count: number })[];
   lanes: BoardLane[];
   /** Everyone who has a task on this project (for the assignee quick filters). */
-  assignees: { id: string; name: string }[];
+  assignees: { id: string; name: string; avatar: string | null }[];
 }
 
 export function parseBoardFilters(params: Record<string, string | string[] | undefined>): BoardFilters {
@@ -182,6 +184,7 @@ export async function getBoard(projectCode: string, filters: BoardFilters, userI
       lane = {
         key,
         name: key === UNASSIGNED ? 'Unassigned' : (nameById.get(key) ?? 'Former user'),
+        avatar: key === UNASSIGNED ? null : (avatarById.get(key) ?? null),
         total: 0,
         cardsByStatus: Object.fromEntries(columns.map((column) => [column.id, [] as BoardCard[]])),
       };
@@ -247,32 +250,100 @@ export async function getBoard(projectCode: string, filters: BoardFilters, userI
       count: matching.filter((task) => task.statusId === column.id).length,
     })),
     lanes: sortedLanes,
-    assignees: users.map((user) => ({ id: user.id, name: user.name })).sort((a, b) => a.name.localeCompare(b.name)),
+    assignees: users
+      .map((user) => ({ id: user.id, name: user.name, avatar: user.avatar }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
   };
 }
 
-/** New-format projects for the Projects list. */
-export async function listProjects() {
+/** A project on the Projects page (new-format projects only). */
+export interface ProjectCard {
+  projectCode: string;
+  name: string;
+  description: string;
+  template: ProjectDoc['template'];
+  status: ProjectDoc['status'];
+  deadline: Date | null;
+  taskCount: number;
+  /** Work items by status category. */
+  todo: number;
+  inProgress: number;
+  done: number;
+  activeSprint: { name: string; endDate: Date | null } | null;
+  scrumMasters: { id: string; name: string; avatar: string | null }[];
+  /** People with tickets in the project (assignees), most first; up to 5. */
+  people: { id: string; name: string; avatar: string | null }[];
+  peopleCount: number;
+}
+
+/** Every project that isn't archived, with its progress, active sprint and team, for the Projects page. */
+export async function listProjects(): Promise<ProjectCard[]> {
   const db = await getDb();
   const projects = await db
     .collection<ProjectDoc>(COLLECTIONS.projects)
     .find({ template: { $exists: true }, status: { $ne: 'archived' } })
     .sort({ name: 1 })
     .toArray();
-  const counts = await db
-    .collection<TaskDoc>(COLLECTIONS.tasks)
-    .aggregate<{ _id: ObjectId; total: number }>([
-      {
-        $match: { projectId: { $in: projects.map((project) => project._id) } },
-      },
-      { $group: { _id: '$projectId', total: { $sum: 1 } } },
-    ])
-    .toArray();
-  const totalById = new Map(counts.map((count) => [count._id.toHexString(), count.total]));
-  return projects.map((project) => ({
-    projectCode: project.projectCode,
-    name: project.name,
-    template: project.template,
-    taskCount: totalById.get(project._id.toHexString()) ?? 0,
-  }));
+  const ids = projects.map((project) => project._id);
+  const [byStatus, byAssignee, sprints] = await Promise.all([
+    db
+      .collection<TaskDoc>(COLLECTIONS.tasks)
+      .aggregate<{ _id: { projectId: ObjectId; statusId: string }; total: number }>([
+        { $match: { projectId: { $in: ids } } },
+        { $group: { _id: { projectId: '$projectId', statusId: '$statusId' }, total: { $sum: 1 } } },
+      ])
+      .toArray(),
+    db
+      .collection<TaskDoc>(COLLECTIONS.tasks)
+      .aggregate<{ _id: { projectId: ObjectId; assigneeId: string }; total: number }>([
+        { $match: { projectId: { $in: ids }, assigneeId: { $type: 'string' } } },
+        { $group: { _id: { projectId: '$projectId', assigneeId: '$assigneeId' }, total: { $sum: 1 } } },
+        { $sort: { total: -1 } },
+      ])
+      .toArray(),
+    db
+      .collection<SprintDoc>(COLLECTIONS.sprints)
+      .find({ projectId: { $in: ids }, state: 'active' }, { projection: { projectId: 1, name: 1, endDate: 1 } })
+      .toArray(),
+  ]);
+  const people = await findPeople([
+    ...projects.flatMap((project) => project.scrumMasterIds ?? []),
+    ...byAssignee.map((row) => row._id.assigneeId),
+  ]);
+  const ref = (id: string) => {
+    const person = people.get(id);
+    return person ? { id, name: person.name, avatar: person.avatar } : null;
+  };
+
+  return projects.map((project) => {
+    const categoryOf = new Map(project.statuses.map((status) => [status.id, status.category]));
+    let todo = 0;
+    let inProgress = 0;
+    let done = 0;
+    for (const row of byStatus) {
+      if (!row._id.projectId.equals(project._id)) continue;
+      const category = categoryOf.get(row._id.statusId) ?? 'todo';
+      if (category === 'done') done += row.total;
+      else if (category === 'in_progress') inProgress += row.total;
+      else todo += row.total;
+    }
+    const assignees = byAssignee.filter((row) => row._id.projectId.equals(project._id));
+    const sprint = sprints.find((item) => item.projectId.equals(project._id));
+    return {
+      projectCode: project.projectCode,
+      name: project.name,
+      description: project.description ?? '',
+      template: project.template,
+      status: project.status,
+      deadline: project.deadline ?? null,
+      taskCount: todo + inProgress + done,
+      todo,
+      inProgress,
+      done,
+      activeSprint: sprint ? { name: sprint.name, endDate: sprint.endDate ?? null } : null,
+      scrumMasters: (project.scrumMasterIds ?? []).flatMap((id) => ref(id) ?? []),
+      people: assignees.slice(0, 5).flatMap((row) => ref(row._id.assigneeId) ?? []),
+      peopleCount: assignees.length,
+    };
+  });
 }

@@ -243,48 +243,6 @@ export async function ManagerPanels() {
         )}
       </Panel>
 
-      {/* Overdue and at risk */}
-      <Panel id="overdue" title={`Overdue and at risk${data.overdueTotal ? ` (${data.overdueTotal} overdue)` : ''}`}>
-        {data.overdue.length === 0 && data.atRisk.length === 0 && data.overdueSprints.length === 0 ? (
-          <p className={empty}>Nothing overdue or due in the next 3 days.</p>
-        ) : (
-          <div className="border-t border-zinc-200">
-            {data.overdueSprints.length > 0 && (
-              <ul className="divide-y divide-zinc-100 border-b border-zinc-200 bg-red-50/50">
-                {data.overdueSprints.map((sprint) => (
-                  <li key={sprint.sprintId} className="flex items-center gap-2 px-5 py-2 text-sm">
-                    <span className="text-red-800">Sprint</span>
-                    <Link
-                      href={`/projects/${sprint.projectCode}/backlog`}
-                      className="min-w-0 flex-1 truncate text-brand-800 hover:underline"
-                    >
-                      {sprint.projectCode} · {sprint.name}
-                    </Link>
-                    <span className="text-xs font-semibold text-red-800">
-                      {sprint.daysLate}d past its end · complete it
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {data.overdue.length > 0 && (
-              <>
-                <h3 className="px-5 pt-3 text-xs font-semibold uppercase tracking-wide text-red-800">Overdue</h3>
-                <DueList rows={data.overdue} kind="overdue" />
-              </>
-            )}
-            {data.atRisk.length > 0 && (
-              <>
-                <h3 className="px-5 pt-3 text-xs font-semibold uppercase tracking-wide text-amber-800">
-                  Due in the next 3 days
-                </h3>
-                <DueList rows={data.atRisk} kind="at_risk" />
-              </>
-            )}
-          </div>
-        )}
-      </Panel>
-
       {/* Workload by person */}
       <Panel id="workload" title="Workload by person">
         {data.workload.length === 0 ? (
@@ -365,6 +323,93 @@ export async function ManagerPanels() {
         )}
       </Panel>
 
+      {/* Grouped for reading order only; display: contents lets the masonry grid place each card on its own. */}
+      <div className="contents">
+        {/* Overdue and at risk */}
+        <Panel id="overdue" title={`Overdue and at risk${data.overdueTotal ? ` (${data.overdueTotal} overdue)` : ''}`}>
+          {data.overdue.length === 0 && data.atRisk.length === 0 && data.overdueSprints.length === 0 ? (
+            <p className={empty}>Nothing overdue or due in the next 3 days.</p>
+          ) : (
+            <div className="border-t border-zinc-200">
+              {data.overdueSprints.length > 0 && (
+                <ul className="divide-y divide-zinc-100 border-b border-zinc-200 bg-red-50/50">
+                  {data.overdueSprints.map((sprint) => (
+                    <li key={sprint.sprintId} className="flex items-center gap-2 px-5 py-2 text-sm">
+                      <span className="text-red-800">Sprint</span>
+                      <Link
+                        href={`/projects/${sprint.projectCode}/backlog`}
+                        className="min-w-0 flex-1 truncate text-brand-800 hover:underline"
+                      >
+                        {sprint.projectCode} · {sprint.name}
+                      </Link>
+                      <span className="text-xs font-semibold text-red-800">
+                        {sprint.daysLate}d past its end · complete it
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {data.overdue.length > 0 && (
+                <>
+                  <h3 className="px-5 pt-3 text-xs font-semibold uppercase tracking-wide text-red-800">Overdue</h3>
+                  <DueList rows={data.overdue} kind="overdue" />
+                </>
+              )}
+              {data.atRisk.length > 0 && (
+                <>
+                  <h3 className="px-5 pt-3 text-xs font-semibold uppercase tracking-wide text-amber-800">
+                    Due in the next 3 days
+                  </h3>
+                  <DueList rows={data.atRisk} kind="at_risk" />
+                </>
+              )}
+            </div>
+          )}
+        </Panel>
+
+        {/* Approvals waiting on me */}
+        <Panel
+          id="approvals"
+          title={`Approvals waiting on me${data.approvals.length ? ` (${data.approvals.length})` : ''}`}
+        >
+          {data.approvalStatuses === 0 ? (
+            <NotSetUp>
+              No project has a status marked <strong>requires approval</strong>, so nothing waits for sign-off yet. Mark
+              one in a project’s Settings → Workflow and approvals (for example In Review); tickets in it then appear
+              here and in{' '}
+              <Link href="/approvals" className="text-brand-800 underline">
+                Approvals
+              </Link>
+              .
+            </NotSetUp>
+          ) : data.approvals.length === 0 ? (
+            <p className={empty}>Nothing is waiting for approval.</p>
+          ) : (
+            <ul className="divide-y divide-zinc-100 border-t border-zinc-200">
+              {data.approvals.map((row) => (
+                <li key={row.taskCode} className="flex items-center gap-3 px-5 py-2 text-sm">
+                  <TaskTypeIcon type={row.type} />
+                  <div className="min-w-0 flex-1">
+                    <Link href={`/tasks/${row.taskCode}`} className="block truncate text-brand-800 hover:underline">
+                      <span className="mr-1.5 text-zinc-700">{row.taskCode}</span>
+                      {row.title}
+                    </Link>
+                    <p className="text-xs text-zinc-600">
+                      {row.status} · since {formatDate(row.waitingSince)}
+                    </p>
+                  </div>
+                  {row.assignee && (
+                    <span title={row.assignee.name}>
+                      <Avatar userId={row.assignee.id} name={row.assignee.name} avatar={row.assignee.avatar} />
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      </div>
+
       {/* Throughput trend */}
       <Panel id="throughput" title="Throughput trend (last 30 days)">
         <div className="px-5 pb-5">
@@ -398,69 +443,32 @@ export async function ManagerPanels() {
         </div>
       </Panel>
 
-      {/* Approvals waiting on me */}
-      <Panel
-        id="approvals"
-        title={`Approvals waiting on me${data.approvals.length ? ` (${data.approvals.length})` : ''}`}
-      >
-        {data.approvalStatuses === 0 ? (
-          <NotSetUp>
-            No project has a status marked <strong>requires approval</strong>, so nothing waits for sign-off yet. Mark
-            one in a project’s Settings → Workflow and approvals (for example In Review); tickets in it then appear here
-            and in{' '}
-            <Link href="/approvals" className="text-brand-800 underline">
-              Approvals
-            </Link>
-            .
-          </NotSetUp>
-        ) : data.approvals.length === 0 ? (
-          <p className={empty}>Nothing is waiting for approval.</p>
-        ) : (
-          <ul className="divide-y divide-zinc-100 border-t border-zinc-200">
-            {data.approvals.map((row) => (
-              <li key={row.taskCode} className="flex items-center gap-3 px-5 py-2 text-sm">
-                <TaskTypeIcon type={row.type} />
-                <div className="min-w-0 flex-1">
-                  <Link href={`/tasks/${row.taskCode}`} className="block truncate text-brand-800 hover:underline">
-                    <span className="mr-1.5 text-zinc-700">{row.taskCode}</span>
-                    {row.title}
-                  </Link>
-                  <p className="text-xs text-zinc-600">
-                    {row.status} · since {formatDate(row.waitingSince)}
-                  </p>
-                </div>
-                {row.assignee && (
-                  <span title={row.assignee.name}>
-                    <Avatar userId={row.assignee.id} name={row.assignee.name} avatar={row.assignee.avatar} />
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Panel>
-
-      {/* Modules that don't exist yet: say so rather than show made-up numbers. */}
-      <Panel id="risks" title="Risks and issues">
-        <NotSetUp>
-          The risk and issue register isn’t built yet. It needs risks logged per project with a severity, owner,
-          mitigation and status; this panel will then list the open high-severity ones.
-        </NotSetUp>
-      </Panel>
-
-      <Panel id="budget" title="Budget burn">
-        <NotSetUp>
-          Projects don’t have budgets yet. It needs each project’s billing model (Fixed Bid or T&amp;M), budget, and
-          logged effort or costs; this panel will then compare spend with plan.
-        </NotSetUp>
-      </Panel>
-
-      <Panel id="allocation" title="Resource allocation and bench">
-        <NotSetUp>
-          Allocation percentages per person and project aren’t recorded yet. Until then, the closest view is{' '}
-          <strong>No open tickets</strong> under Workload by person
-          {data.withoutWork.length > 0 ? ` (${data.withoutWork.length} people right now)` : ''}.
-        </NotSetUp>
+      {/* Modules that don't exist yet, stacked in one single-column card (a full-width card would block the masonry flow). */}
+      <Panel id="coming-soon" title="Not built yet">
+        <div className="grid gap-3 px-5 pb-5">
+          <section className="rounded-xl border border-dashed border-zinc-300 bg-zinc-50/60 px-4 py-3">
+            <h3 className="text-sm font-semibold text-zinc-900">Risks and issues</h3>
+            <p className="mt-1 text-sm text-zinc-700">
+              The risk and issue register isn’t built yet. It needs risks logged per project with a severity, owner,
+              mitigation and status; this panel will then list the open high-severity ones.
+            </p>
+          </section>
+          <section className="rounded-xl border border-dashed border-zinc-300 bg-zinc-50/60 px-4 py-3">
+            <h3 className="text-sm font-semibold text-zinc-900">Budget burn</h3>
+            <p className="mt-1 text-sm text-zinc-700">
+              Projects don’t have budgets yet. It needs each project’s billing model (Fixed Bid or T&amp;M), budget, and
+              logged effort or costs; this panel will then compare spend with plan.
+            </p>
+          </section>
+          <section className="rounded-xl border border-dashed border-zinc-300 bg-zinc-50/60 px-4 py-3">
+            <h3 className="text-sm font-semibold text-zinc-900">Resource allocation and bench</h3>
+            <p className="mt-1 text-sm text-zinc-700">
+              Allocation percentages per person and project aren’t recorded yet. Until then, the closest view is{' '}
+              <strong>No open tickets</strong> under Workload by person
+              {data.withoutWork.length > 0 ? ` (${data.withoutWork.length} people right now)` : ''}.
+            </p>
+          </section>
+        </div>
       </Panel>
     </>
   );

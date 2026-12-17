@@ -11,12 +11,14 @@ import { Panel } from '@/components/dashboard/panel';
 export async function MyProgress() {
   const user = await requireUser();
   await io();
-  const profile = await getUserProfile(user.id, { includeActivity: true, now: new Date() });
+  const now = new Date();
+  const profile = await getUserProfile(user.id, { includeActivity: true, now });
   if (!profile?.progress || !profile.activity) {
     return null;
   }
   const activityLog = (
     <ActivityLog
+      now={now}
       activity={profile.activity}
       more={
         profile.activityHasMore ? { href: `/people/${profile.id}?activity=90`, label: 'Open full activity log' } : null
@@ -26,7 +28,7 @@ export async function MyProgress() {
   if (user.role === 'scrum_master' || user.role === 'manager') {
     return (
       <Panel id="my-activity" title="My activity">
-        <div className="max-h-[32rem] overflow-y-auto">{activityLog}</div>
+        <div className="max-h-[32rem] overflow-y-auto pt-1">{activityLog}</div>
       </Panel>
     );
   }

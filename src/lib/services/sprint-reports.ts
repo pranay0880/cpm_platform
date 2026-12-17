@@ -69,7 +69,6 @@ export interface SprintReport {
   sprints: { id: string; name: string; state: SprintDoc['state'] }[];
   /** The sprint in focus: the one picked, else the active sprint, else the next planned one, else the latest completed. */
   current: SprintPanel | null;
-  /** The last completed sprint before `current`, shown next to it for comparison. */
   /** Oldest to newest; an active sprint comes last as a "so far" bar. */
   velocity: VelocityBar[];
   /** Over completed sprints only. */

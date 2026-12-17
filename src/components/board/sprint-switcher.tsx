@@ -13,7 +13,7 @@ export function SprintSwitcher({
 }) {
   return (
     <DropdownDetails className="group relative">
-      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md border border-zinc-300 px-2.5 py-1 text-sm font-medium text-zinc-800 hover:bg-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 [&::-webkit-details-marker]:hidden">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-sm font-medium text-zinc-800 shadow-tile hover:bg-zinc-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 [&::-webkit-details-marker]:hidden">
         Switch sprint
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className="group-open:rotate-180">
           <path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.8" />
@@ -25,7 +25,7 @@ export function SprintSwitcher({
             <Link
               href={option.href}
               aria-current={option.id === currentId ? 'page' : undefined}
-              className={`flex items-center justify-between gap-4 px-3 py-2 text-sm hover:bg-zinc-100 focus:bg-zinc-100 focus:outline-none ${
+              className={`mx-1 flex items-center justify-between gap-4 rounded-lg px-3 py-2 text-sm hover:bg-zinc-100 focus:bg-zinc-100 focus:outline-none ${
                 option.id === currentId ? 'font-semibold text-brand-800' : 'text-zinc-900'
               }`}
             >

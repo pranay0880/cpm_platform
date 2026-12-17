@@ -83,11 +83,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                     Backlog
                   </SideLink>
                 </li>
-                <li>
-                  <SideLink href="/credits" icon={ICONS.credits}>
-                    Credits
-                  </SideLink>
-                </li>
               </ul>
               <SidebarLists />
               <ul className="mt-4 space-y-0.5">
@@ -97,6 +92,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </SideLink>
                 </li>
                 <ApprovalsLink />
+                <li>
+                  <SideLink href="/credits" icon={ICONS.credits}>
+                    Credits
+                  </SideLink>
+                </li>
               </ul>
             </Suspense>
           </nav>
@@ -152,7 +152,7 @@ async function SidebarLists() {
   const [projects, sprints] = await Promise.all([listProjectMenu(), listOpenSprints()]);
   return (
     <>
-      <NavSection id="sprints" title="Sprints" icon={ICONS.sprint}>
+      <NavSection id="sprints" title="Sprints" icon={ICONS.sprint} activePattern="^/projects/[^/]+/board">
         {sprints.length === 0 ? (
           <p className="px-3 py-1 text-sm text-zinc-500">No open sprints.</p>
         ) : (
@@ -172,7 +172,12 @@ async function SidebarLists() {
         )}
       </NavSection>
 
-      <NavSection id="projects" title="Projects" icon={ICONS.projectList}>
+      <NavSection
+        id="projects"
+        title="Projects"
+        icon={ICONS.projectList}
+        activePattern="^/projects(?!/[^/]+/board)(/|$)"
+      >
         <ul className="space-y-0.5">
           {projects.map((project) => (
             <li key={project.projectCode}>

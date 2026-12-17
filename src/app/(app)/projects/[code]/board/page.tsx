@@ -1,15 +1,19 @@
 import { Suspense } from 'react';
+import type React from 'react';
 import Link from 'next/link';
+import { Avatar } from '@/components/people/avatar';
 import { columnHeaderColor } from '@/components/board/column-colors';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { requireUser } from '@/lib/auth/dal';
 import { getBoard, parseBoardFilters, UNASSIGNED, type BoardFilters } from '@/lib/services/board';
 import { TASK_TYPE_LABELS, TASK_TYPES } from '@/lib/tasks/constants';
+import { TaskTypeIcon } from '@/components/tasks/task-icons';
 import { BoardDndProvider, DraggableCard, DropColumn } from '@/components/board/board-dnd';
 import { BoardCardBody, PRIORITY_ACCENT } from '@/components/board/board-card-body';
 import { canEditTask, canMoveToDone, canReopen } from '@/lib/auth/permissions';
 import { SprintSwitcher } from '@/components/board/sprint-switcher';
+import { DropdownDetails } from '@/components/ui/dropdown-details';
 import { TaskSidePanel } from '@/components/board/task-side-panel';
 import { TaskDetail } from '@/components/tasks/task-detail';
 import { LiveRefresh } from '@/components/projects/live-refresh';
@@ -91,19 +95,129 @@ function filterHref(code: string, current: BoardFilters, patch: FilterPatch): st
   return `/projects/${code}/board${query ? `?${query}` : ''}`;
 }
 
-function QuickFilter({ href, active, children }: { href: string; active: boolean; children: string }) {
+function QuickFilter({
+  href,
+  active,
+  children,
+  icon,
+}: {
+  href: string;
+  active: boolean;
+  children: string;
+  icon?: React.ReactNode;
+}) {
   return (
     <li>
       <Link
         href={href}
-        className={`rounded px-2 py-1 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 ${
-          active ? 'bg-brand-700 font-medium text-white' : 'text-brand-800 hover:bg-brand-50'
+        scroll={false}
+        aria-current={active ? 'true' : undefined}
+        className={`inline-flex h-8 items-center gap-1.5 rounded-full text-[13px] leading-none font-medium whitespace-nowrap ring-1 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 ${icon ? 'px-2.5' : 'px-3'} ${
+          active
+            ? 'bg-brand-700 text-white shadow-sm ring-brand-700'
+            : 'bg-white text-zinc-700 ring-zinc-200 hover:bg-brand-50 hover:text-brand-900 hover:ring-brand-200'
         }`}
       >
+        {icon && <span className="flex h-5 shrink-0 items-center [&_svg]:block">{icon}</span>}
         {children}
-        {active && <span className="sr-only"> (active, select to remove)</span>}
+        {active ? (
+          <>
+            <span aria-hidden="true" className="-mr-1 text-xs opacity-80">
+              ✕
+            </span>
+            <span className="sr-only"> (active, select to remove)</span>
+          </>
+        ) : null}
       </Link>
     </li>
+  );
+}
+
+/** How many people show as avatars before the rest move into the "+N" list. */
+const VISIBLE_PEOPLE = 6;
+
+interface PeopleFilterPerson {
+  id: string;
+  name: string;
+  avatar: string | null;
+  active: boolean;
+  href: string;
+}
+
+/**
+ * People as a row of overlapping avatars (name on hover), so the bar stays one line however big the team.
+ * The first few show; the rest are in a scrollable "+N" list. A selected person is always visible.
+ */
+function PeopleFilter({ people }: { people: PeopleFilterPerson[] }) {
+  const selected = people.find((person) => person.active);
+  const ordered = selected ? [selected, ...people.filter((person) => person !== selected)] : people;
+  const visible = ordered.slice(0, VISIBLE_PEOPLE);
+  const more = ordered.slice(VISIBLE_PEOPLE);
+  return (
+    <li className="flex items-center">
+      <ul className="flex items-center -space-x-1.5">
+        {visible.map((person) => (
+          <li key={person.id} className="relative hover:z-10 focus-within:z-10">
+            <Link
+              href={person.href}
+              scroll={false}
+              aria-current={person.active ? 'true' : undefined}
+              title={person.active ? `${person.name} (select to remove)` : person.name}
+              className={`peer block rounded-full transition hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 ${
+                person.active ? 'z-10 ring-2 ring-brand-700 ring-offset-2' : 'ring-2 ring-white'
+              }`}
+            >
+              <Avatar userId={person.id} name={person.name} avatar={person.avatar} size="md" />
+              <span className="sr-only">
+                {person.name}
+                {person.active ? ' (active, select to remove)' : ''}
+              </span>
+            </Link>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-full left-1/2 z-20 mt-1.5 -translate-x-1/2 rounded-md bg-zinc-900 px-2 py-1 text-xs whitespace-nowrap text-white opacity-0 shadow-pop transition peer-hover:opacity-100 peer-focus-visible:opacity-100"
+            >
+              {person.name}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {more.length > 0 && (
+        <DropdownDetails className="relative ml-1">
+          <summary
+            aria-label={`${more.length} more people`}
+            className="flex h-9 min-w-9 cursor-pointer list-none items-center justify-center rounded-full bg-white px-2 text-xs font-semibold text-zinc-700 ring-1 ring-zinc-200 hover:bg-brand-50 hover:text-brand-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 [&::-webkit-details-marker]:hidden"
+          >
+            +{more.length}
+          </summary>
+          <ul className="absolute left-0 z-30 mt-1.5 max-h-72 w-64 overflow-y-auto rounded-xl border border-zinc-200/80 bg-white p-1 shadow-pop">
+            {more.map((person) => (
+              <li key={person.id}>
+                <Link
+                  href={person.href}
+                  scroll={false}
+                  className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-zinc-900 hover:bg-brand-50 focus:bg-brand-50 focus:outline-none"
+                >
+                  <Avatar userId={person.id} name={person.name} avatar={person.avatar} />
+                  <span className="truncate">{person.name}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </DropdownDetails>
+      )}
+    </li>
+  );
+}
+
+function FilterGroup({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 lg:border-l lg:border-zinc-200 lg:pl-5 lg:first:border-l-0 lg:first:pl-0">
+      <span className="flex h-8 items-center text-[11px] leading-none font-semibold tracking-wider text-zinc-500 uppercase">
+        {label}
+      </span>
+      <ul className="flex flex-wrap items-center gap-1.5">{children}</ul>
+    </div>
   );
 }
 
@@ -149,13 +263,13 @@ async function BoardView({
   return (
     <>
       <LiveRefresh projectCode={projectCode} version={version} />
-      <p className="text-sm text-zinc-700">
-        <Link href={`/projects/${projectCode}`} className="text-brand-800 hover:underline">
+      <p className="text-sm text-zinc-600">
+        <Link href={`/projects/${projectCode}`} className="hover:text-brand-800 hover:underline">
           {board.project.name}
         </Link>
       </p>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold text-zinc-900">
+        <h1 className="text-2xl font-bold text-zinc-900">
           {board.sprint?.name ?? board.release?.name ?? 'Board: all tasks'}
         </h1>
         {timeLeft && (
@@ -183,30 +297,47 @@ async function BoardView({
           />
         )}
       </div>
-      {board.sprint?.goal && <p className="mt-1 text-sm text-zinc-700">Goal: {board.sprint.goal}</p>}
+      {board.sprint?.goal && (
+        <p className="mt-2 inline-flex max-w-full items-center gap-2 rounded-full bg-brand-50/70 px-3 py-1 text-xs text-brand-900 ring-1 ring-brand-100">
+          <span aria-hidden="true">🎯</span>
+          <span className="truncate">
+            <span className="font-semibold">Goal:</span> {board.sprint.goal}
+          </span>
+        </p>
+      )}
 
-      <nav aria-label="Quick filters" className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="text-xs font-semibold uppercase tracking-wide text-zinc-600">Quick filters:</span>
-        <ul className="flex flex-wrap items-center gap-1">
-          {board.assignees.map((person) => (
-            <QuickFilter
-              key={person.id}
-              href={filterHref(projectCode, filters, {
+      <nav
+        aria-label="Quick filters"
+        className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2.5 rounded-2xl border border-zinc-200/80 bg-zinc-50/60 px-4 py-2.5"
+      >
+        <FilterGroup label="People">
+          <PeopleFilter
+            people={board.assignees.map((person) => ({
+              ...person,
+              active: filters.assignee === person.id,
+              href: filterHref(projectCode, filters, {
                 assignee: filters.assignee === person.id ? null : person.id,
-              })}
-              active={filters.assignee === person.id}
-            >
-              {person.name}
-            </QuickFilter>
-          ))}
+              }),
+            }))}
+          />
           <QuickFilter
             href={filterHref(projectCode, filters, {
               assignee: filters.assignee === UNASSIGNED ? null : UNASSIGNED,
             })}
             active={filters.assignee === UNASSIGNED}
+            icon={
+              <span
+                aria-hidden="true"
+                className="flex h-5 w-5 items-center justify-center rounded-full border border-dashed border-current text-[10px] opacity-60"
+              >
+                ?
+              </span>
+            }
           >
             No assignee
           </QuickFilter>
+        </FilterGroup>
+        <FilterGroup label="Type">
           {TASK_TYPES.filter((type) => type !== 'epic').map((type) => (
             <QuickFilter
               key={type}
@@ -214,15 +345,19 @@ async function BoardView({
                 type: filters.type === type ? null : type,
               })}
               active={filters.type === type}
+              icon={<TaskTypeIcon type={type} decorative />}
             >
               {TASK_TYPE_LABELS[type]}
             </QuickFilter>
           ))}
+        </FilterGroup>
+        <FilterGroup label="Show">
           <QuickFilter
             href={filterHref(projectCode, filters, {
               mine: filters.mine ? null : '1',
             })}
             active={filters.mine}
+            icon={<span aria-hidden="true">👤</span>}
           >
             Only my tasks
           </QuickFilter>
@@ -231,10 +366,11 @@ async function BoardView({
               recent: filters.recent ? null : '1',
             })}
             active={filters.recent}
+            icon={<span aria-hidden="true">🕒</span>}
           >
             Recently updated
           </QuickFilter>
-        </ul>
+        </FilterGroup>
         {anyFilter && (
           <Link
             href={filterHref(projectCode, filters, {
@@ -243,9 +379,9 @@ async function BoardView({
               mine: null,
               recent: null,
             })}
-            className="text-sm text-zinc-700 underline"
+            className="ml-auto inline-flex h-8 items-center rounded-full px-3 text-xs font-semibold text-red-700 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
           >
-            Clear filters
+            <span aria-hidden="true">✕ </span>Clear filters
           </Link>
         )}
       </nav>
@@ -253,7 +389,7 @@ async function BoardView({
       <BoardDndProvider>
         <div className="mt-2 overflow-x-auto">
           <div className="w-full min-w-fit">
-            <div className="grid items-start gap-2 border-b border-zinc-200 pb-2" style={gridStyle}>
+            <div className="grid items-start gap-2 pt-1 pb-3" style={gridStyle}>
               {board.columns.map((column) =>
                 collapsed.has(column.id) ? (
                   <Link
@@ -261,7 +397,7 @@ async function BoardView({
                     href={toggleHref(column.id)}
                     scroll={false}
                     title={`Expand ${column.name}`}
-                    className={`flex items-center justify-center gap-0.5 rounded border-t-4 ${columnHeaderColor(column.id, column.category)} py-1.5 text-xs font-semibold hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700`}
+                    className={`flex items-center justify-center gap-0.5 rounded-md border-t-[3px] ${columnHeaderColor(column.id, column.category)} py-2 text-xs font-semibold hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700`}
                   >
                     <span className="sr-only">Expand column {column.name}, </span>
                     <span>{column.count}</span>
@@ -272,17 +408,18 @@ async function BoardView({
                 ) : (
                   <div
                     key={column.id}
-                    className={`flex items-center gap-1 rounded border-t-4 ${columnHeaderColor(column.id, column.category)} px-3 py-1.5 text-xs font-semibold uppercase tracking-wide`}
+                    className={`flex items-center gap-2 rounded-md border-t-[3px] ${columnHeaderColor(column.id, column.category)} px-3 py-2 text-xs font-bold tracking-wide uppercase shadow-[0_1px_2px_rgb(0_0_0/0.04)]`}
                   >
-                    <span>
-                      {column.name} <span className="font-normal">{column.count}</span>
+                    <span className="truncate">{column.name}</span>
+                    <span className="rounded-full bg-white/80 px-1.5 py-0.5 text-[11px] font-bold tabular-nums ring-1 ring-black/5">
+                      {column.count}
                     </span>
                     <Link
                       href={toggleHref(column.id)}
                       scroll={false}
                       title="Collapse column"
                       aria-label={`Collapse ${column.name} column`}
-                      className="ml-auto rounded p-1 text-current hover:bg-black/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+                      className="ml-auto rounded-lg p-1 text-current opacity-60 hover:bg-black/10 hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
                     >
                       <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
                         <path
@@ -300,7 +437,7 @@ async function BoardView({
             </div>
 
             {board.lanes.length === 0 ? (
-              <p className="py-8 text-sm text-zinc-600">
+              <p className="mt-2 rounded-2xl border border-dashed border-zinc-300 bg-zinc-50/60 py-10 text-center text-sm text-zinc-600">
                 {anyFilter ? 'No tasks match these filters.' : 'This project has no tasks yet.'}
               </p>
             ) : (
@@ -309,14 +446,24 @@ async function BoardView({
                   assigneeId: lane.key === UNASSIGNED ? null : lane.key,
                 });
                 return (
-                  <details key={lane.key} open className="border-b border-zinc-200">
-                    <summary className="cursor-pointer py-2.5 text-sm font-medium text-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700">
-                      {lane.name}{' '}
-                      <span className="font-normal text-zinc-600">
+                  <details key={lane.key} open className="mt-1 border-t border-zinc-100 first:border-t-0">
+                    <summary className="flex cursor-pointer items-center gap-2.5 rounded-xl px-2 py-2.5 text-sm font-semibold text-zinc-900 hover:bg-zinc-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700">
+                      {lane.key === UNASSIGNED ? (
+                        <span
+                          aria-hidden="true"
+                          className="flex h-6 w-6 items-center justify-center rounded-full border border-dashed border-zinc-300 text-xs text-zinc-500"
+                        >
+                          ?
+                        </span>
+                      ) : (
+                        <Avatar userId={lane.key} name={lane.name} avatar={lane.avatar} />
+                      )}
+                      {lane.name}
+                      <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600">
                         {lane.total} {lane.total === 1 ? 'task' : 'tasks'}
                       </span>
                     </summary>
-                    <div className="grid gap-2 pb-3" style={gridStyle}>
+                    <div className="grid gap-2 pb-4" style={gridStyle}>
                       {board.columns.map((column) => {
                         const cards = lane.cardsByStatus[column.id] ?? [];
                         if (collapsed.has(column.id)) {
@@ -324,7 +471,7 @@ async function BoardView({
                             <div
                               key={column.id}
                               aria-hidden="true"
-                              className={`flex min-h-16 justify-center rounded py-2 text-xs font-semibold uppercase tracking-wide ${columnHeaderColor(column.id, column.category)}`}
+                              className={`flex min-h-20 justify-center rounded-md py-2 text-xs font-semibold uppercase tracking-wide ${columnHeaderColor(column.id, column.category)}`}
                             >
                               <span className="[writing-mode:vertical-rl]">{column.name}</span>
                             </div>

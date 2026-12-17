@@ -30,7 +30,7 @@ function AreaGradient({ id, color }: { id: string; color: string }) {
   return (
     <defs>
       <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stopColor={color} stopOpacity="0.18" />
+        <stop offset="0%" stopColor={color} stopOpacity="0.22" />
         <stop offset="100%" stopColor={color} stopOpacity="0" />
       </linearGradient>
     </defs>
@@ -60,13 +60,23 @@ function GridAndAxis({ ticks, y, width }: { ticks: number[]; y: (value: number) 
 }
 
 /** Day labels along the bottom, thinned so they never collide; the first and last always show. */
-function XLabels({ labels, x, plotWidth, highlight }: { labels: string[]; x: (index: number) => number; plotWidth: number; highlight?: number | null }) {
+function XLabels({
+  labels,
+  x,
+  plotWidth,
+  highlight,
+}: {
+  labels: string[];
+  x: (index: number) => number;
+  plotWidth: number;
+  highlight?: number | null;
+}) {
   const every = Math.max(1, Math.ceil(labels.length / Math.max(1, plotWidth / 64)));
   const last = labels.length - 1;
   return (
     <>
       {labels.map((label, index) => {
-        const show = index === 0 || index === last || (index % every === 0 && last - index >= every / 2);
+        const show = index === 0 || index === last || (index % every === 0 && last - index >= every);
         return show ? (
           <text
             key={label + index}
@@ -148,7 +158,17 @@ function Tooltip({ x, width, children }: { x: number; width: number; children: R
   );
 }
 
-function TooltipRow({ color, value, label, dashed }: { color: string; value: string; label: string; dashed?: boolean }) {
+function TooltipRow({
+  color,
+  value,
+  label,
+  dashed,
+}: {
+  color: string;
+  value: string;
+  label: string;
+  dashed?: boolean;
+}) {
   return (
     <div className="flex items-center gap-2">
       {dashed ? (
@@ -203,7 +223,9 @@ export function BurndownChart({ data, summary }: { data: BurndownDatum[]; summar
   const last = actual[actual.length - 1];
   const remainingPath = linePath(actual.map((point) => ({ x: x(point.index), y: y(point.value) })));
   const areaPath =
-    actual.length > 1 && last ? `${remainingPath} L${x(last.index)},${y(0)} L${x(actual[0]?.index ?? 0)},${y(0)} Z` : '';
+    actual.length > 1 && last
+      ? `${remainingPath} L${x(last.index)},${y(0)} L${x(actual[0]?.index ?? 0)},${y(0)} Z`
+      : '';
   const idealPath = data.map((point, index) => `${index === 0 ? 'M' : 'L'}${x(index)},${y(point.ideal)}`).join(' ');
   // A sprint still running: its line stops before the last day, at today.
   const today = last && last.index < data.length - 1 ? last.index : null;
@@ -322,23 +344,30 @@ export interface VelocityDatum {
   name: string;
   committed: number | null;
   completed: number;
+  /** The active sprint: points so far, drawn with a dashed outline. */
+  inProgress?: boolean;
 }
 
-const BAR = 24;
-const PAIR_GAP = 2;
+/** Widest a sprint's bar gets, so a few sprints don't turn into slabs across a wide card. */
+const VELOCITY_BAR_MAX = 64;
+const VELOCITY_HEIGHT = 300;
+const TEAL_TRACK = '#ccfbf1';
+const TEAL_EDGE = '#5eead4';
+const BRAND_LIGHT = '#8b7ff5';
 
-/** Rounded top (4px), square at the baseline. */
-function columnPath(left: number, top: number, bottom: number, width: number): string {
-  const r = Math.min(4, (bottom - top) / 2, width / 2);
-  if (bottom - top <= 0) {
-    return '';
-  }
-  return `M${left},${bottom} V${top + r} Q${left},${top} ${left + r},${top} H${left + width - r} Q${left + width},${top} ${
-    left + width
-  },${top + r} V${bottom} Z`;
+/** Rounded top corners (r), square at the baseline; a short stub when the value is 0 so the bar still shows. */
+function roundedColumn(left: number, top: number, bottom: number, width: number, r = 6): string {
+  const height = Math.max(bottom - top, 3);
+  const t = bottom - height;
+  const radius = Math.min(r, height, width / 2);
+  return `M${left},${bottom} V${t + radius} Q${left},${t} ${left + radius},${t} H${left + width - radius} Q${left + width},${t} ${left + width},${t + radius} V${bottom} Z`;
 }
 
-/** Committed vs completed story points for the latest closed sprints, with the average. */
+/**
+ * Committed vs completed per sprint as bullet bars: a light teal bar for what was committed, with the solid purple
+ * completed bar inside it, so the share of the plan that got done reads at a glance. The sprint in progress has a
+ * dashed outline. The average of completed sprints is a dashed purple line with a pill label.
+ */
 export function VelocityChart({
   data,
   average,
@@ -350,27 +379,55 @@ export function VelocityChart({
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const plotWidth = Math.max(0, width - MARGIN.left - MARGIN.right);
-  const plotHeight = HEIGHT - MARGIN.top - MARGIN.bottom;
+  const gradient = useGradientId('velocity');
+  const margin = { top: 28, right: 64, bottom: 48, left: 40 };
+  const plotWidth = Math.max(0, width - margin.left - margin.right);
+  const plotHeight = VELOCITY_HEIGHT - margin.top - margin.bottom;
   const max = Math.max(...data.map((bar) => Math.max(bar.committed ?? 0, bar.completed)), average ?? 0, 1);
   const ticks = yTicks(max);
   const top = ticks[ticks.length - 1] ?? max;
-  const y = (value: number) => MARGIN.top + plotHeight - (value / top) * plotHeight;
+  const y = (value: number) => margin.top + plotHeight - (value / top) * plotHeight;
   const slot = data.length > 0 ? plotWidth / data.length : plotWidth;
-  const center = (index: number) => MARGIN.left + slot * index + slot / 2;
+  const barWidth = Math.max(20, Math.min(VELOCITY_BAR_MAX, slot * 0.42));
+  const center = (index: number) => margin.left + slot * index + slot / 2;
+  const nameChars = Math.max(6, Math.floor(slot / 6.4));
   const hovered = hover === null ? undefined : data[hover];
+  const percent = (bar: VelocityDatum) => (bar.committed ? Math.round((bar.completed / bar.committed) * 100) : null);
 
   return (
     <div>
-      <Legend
-        items={[
-          { label: 'Committed', color: TEAL, shape: 'rect' },
-          { label: 'Completed', color: BRAND, shape: 'rect' },
-          ...(average === null
-            ? []
-            : [{ label: `Average completed (${average})`, color: REFERENCE, shape: 'dash' as const }]),
-        ]}
-      />
+      <ul className="flex flex-wrap items-center gap-4 text-xs text-zinc-700">
+        <li className="flex items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className="h-3 w-3 rounded-[3px]"
+            style={{ background: TEAL_TRACK, boxShadow: `inset 0 0 0 1.5px ${TEAL_EDGE}` }}
+          />
+          Committed
+        </li>
+        <li className="flex items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className="h-3 w-3 rounded-[3px]"
+            style={{ background: `linear-gradient(${BRAND_LIGHT}, ${BRAND})` }}
+          />
+          Completed
+        </li>
+        {average !== null && (
+          <li className="flex items-center gap-1.5">
+            <svg aria-hidden="true" width="18" height="2" className="overflow-visible">
+              <line x1="0" x2="18" y1="1" y2="1" stroke={BRAND} strokeWidth="1.5" strokeDasharray="4 3" />
+            </svg>
+            Average ({pts(average)})
+          </li>
+        )}
+        {data.some((bar) => bar.inProgress) && (
+          <li className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-3 w-3 rounded-[3px] border border-dashed border-zinc-400" />
+            In progress
+          </li>
+        )}
+      </ul>
       <div
         ref={ref}
         role="group"
@@ -379,45 +436,81 @@ export function VelocityChart({
         onPointerLeave={() => setHover(null)}
         onKeyDown={(event) => keyStep(event, hover, data.length, setHover)}
         onBlur={() => setHover(null)}
-        className="relative mt-2 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
-        style={{ height: HEIGHT }}
+        className="relative mt-3 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+        style={{ height: VELOCITY_HEIGHT }}
       >
         {width > 0 && (
-          <svg width={width} height={HEIGHT} aria-hidden="true" className="block">
-            <GridAndAxis ticks={ticks} y={y} width={width} />
+          <svg width={width} height={VELOCITY_HEIGHT} aria-hidden="true" className="block">
+            <defs>
+              <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stopColor={BRAND_LIGHT} />
+                <stop offset="100%" stopColor={BRAND} />
+              </linearGradient>
+            </defs>
+            {ticks.map((tick) => (
+              <g key={tick}>
+                <line
+                  x1={margin.left}
+                  x2={width - margin.right}
+                  y1={y(tick)}
+                  y2={y(tick)}
+                  stroke={tick === 0 ? BASELINE : GRID}
+                  strokeDasharray={tick === 0 ? undefined : '2 4'}
+                />
+                <text x={margin.left - 10} y={y(tick)} dy="0.32em" textAnchor="end" fontSize="11" fill={AXIS_TEXT}>
+                  {tick}
+                </text>
+              </g>
+            ))}
             {data.map((bar, index) => {
               const c = center(index);
+              const left = c - barWidth / 2;
+              const share = percent(bar);
               const lifted = hover === index;
+              const labelTop = Math.min(y(bar.committed ?? 0), y(bar.completed));
+              const label = bar.name.length > nameChars ? `${bar.name.slice(0, nameChars - 1)}…` : bar.name;
               return (
                 <g key={bar.name + index} onPointerEnter={() => setHover(index)}>
-                  {/* Hit target: the whole slot, not just the painted bars. */}
-                  <rect x={c - slot / 2} y={MARGIN.top} width={slot} height={plotHeight} fill="transparent" />
+                  {/* Hit target: the whole slot, not just the painted bar. */}
+                  <rect x={c - slot / 2} y={margin.top} width={slot} height={plotHeight} fill="transparent" />
                   {lifted && (
                     <rect
-                      x={c - slot / 2 + 4}
-                      y={MARGIN.top}
-                      width={slot - 8}
-                      height={plotHeight}
-                      rx="8"
-                      fill="#f4f4f5"
+                      x={c - Math.min(slot / 2 - 4, barWidth)}
+                      y={margin.top - 8}
+                      width={Math.min(slot - 8, barWidth * 2)}
+                      height={plotHeight + 8}
+                      rx="12"
+                      fill="#f5f4fb"
                     />
                   )}
-                  {bar.committed !== null && (
-                    <path d={columnPath(c - BAR - PAIR_GAP / 2, y(bar.committed), y(0), BAR)} fill={TEAL} />
+                  {bar.committed !== null && bar.committed > 0 && (
+                    <path
+                      d={roundedColumn(left, y(bar.committed), y(0), barWidth, 8)}
+                      fill={TEAL_TRACK}
+                      stroke={bar.inProgress ? '#a1a1aa' : TEAL_EDGE}
+                      strokeWidth="1.5"
+                      strokeDasharray={bar.inProgress ? '4 3' : undefined}
+                    />
                   )}
-                  <path d={columnPath(c + PAIR_GAP / 2, y(bar.completed), y(0), BAR)} fill={BRAND} />
-                  <text
-                    x={c + PAIR_GAP / 2 + BAR / 2}
-                    y={y(bar.completed) - 6}
-                    textAnchor="middle"
-                    fontSize="11"
-                    fontWeight="600"
-                    fill={INK}
-                  >
+                  <path
+                    d={roundedColumn(left + 5, y(bar.completed), y(0) - 0.75, barWidth - 10, 6)}
+                    fill={`url(#${gradient})`}
+                  />
+                  <text x={c} y={labelTop - 8} textAnchor="middle" fontSize="12" fontWeight="700" fill={INK}>
                     {bar.completed}
+                    {bar.committed !== null && (
+                      <tspan fontWeight="400" fill={AXIS_TEXT}>
+                        {' '}
+                        / {bar.committed}
+                      </tspan>
+                    )}
                   </text>
-                  <text x={c} y={HEIGHT - 8} textAnchor="middle" fontSize="11" fill={AXIS_TEXT}>
-                    {bar.name.length > 14 ? `${bar.name.slice(0, 13)}…` : bar.name}
+                  <text x={c} y={VELOCITY_HEIGHT - 26} textAnchor="middle" fontSize="12" fontWeight="500" fill={INK}>
+                    <title>{bar.name}</title>
+                    {label}
+                  </text>
+                  <text x={c} y={VELOCITY_HEIGHT - 10} textAnchor="middle" fontSize="11" fill={AXIS_TEXT}>
+                    {bar.inProgress ? 'In progress' : share === null ? '—' : `${share}% done`}
                   </text>
                 </g>
               );
@@ -425,15 +518,25 @@ export function VelocityChart({
             {average !== null && (
               <g pointerEvents="none">
                 <line
-                  x1={MARGIN.left}
-                  x2={width - MARGIN.right}
+                  x1={margin.left}
+                  x2={width - margin.right}
                   y1={y(average)}
                   y2={y(average)}
-                  stroke={REFERENCE}
+                  stroke={BRAND}
+                  strokeOpacity="0.7"
                   strokeWidth="1.5"
                   strokeDasharray={DASH}
                 />
-                <text x={width - MARGIN.right + 6} y={y(average)} dy="0.32em" fontSize="11" fill={AXIS_TEXT}>
+                <rect x={width - margin.right + 6} y={y(average) - 10} width="52" height="20" rx="10" fill="#efedff" />
+                <text
+                  x={width - margin.right + 32}
+                  y={y(average)}
+                  dy="0.32em"
+                  textAnchor="middle"
+                  fontSize="11"
+                  fontWeight="600"
+                  fill="#3a2d9e"
+                >
                   Avg {average}
                 </text>
               </g>
@@ -442,13 +545,19 @@ export function VelocityChart({
         )}
         {hover !== null && hovered && (
           <Tooltip x={center(hover)} width={width}>
-            <div className="mb-1 font-medium text-zinc-600">{hovered.name}</div>
+            <div className="mb-1 font-medium text-zinc-700">
+              {hovered.name}
+              {hovered.inProgress && <span className="ml-1 text-zinc-500">(in progress)</span>}
+            </div>
             <TooltipRow
               color={TEAL}
               value={hovered.committed === null ? 'not recorded' : pts(hovered.committed)}
               label="Committed"
             />
             <TooltipRow color={BRAND} value={pts(hovered.completed)} label="Completed" />
+            {percent(hovered) !== null && (
+              <div className="mt-1 text-zinc-600">{percent(hovered)}% of the commitment done</div>
+            )}
           </Tooltip>
         )}
       </div>
@@ -471,6 +580,7 @@ export function ProgressLineChart({ data, summary }: { data: ProgressDatum[]; su
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const gradient = useGradientId('progress');
+  const startedGradient = useGradientId('progress-started');
   const plotWidth = Math.max(0, width - MARGIN.left - MARGIN.right);
   const plotHeight = HEIGHT - MARGIN.top - MARGIN.bottom;
   const max = Math.max(...data.map((point) => Math.max(point.totalCompleted, point.totalStarted)), 1);
@@ -482,7 +592,10 @@ export function ProgressLineChart({ data, summary }: { data: ProgressDatum[]; su
     linePath(data.map((point, index) => ({ x: x(index), y: y(pick(point)) })));
   const completedPath = path((point) => point.totalCompleted);
   const startedPath = path((point) => point.totalStarted);
-  const areaPath = data.length > 1 ? `${completedPath} L${x(data.length - 1)},${y(0)} L${x(0)},${y(0)} Z` : '';
+  const toBaseline = (line: string) =>
+    data.length > 1 ? `${line} L${x(data.length - 1)},${y(0)} L${x(0)},${y(0)} Z` : '';
+  const areaPath = toBaseline(completedPath);
+  const startedAreaPath = toBaseline(startedPath);
   const last = data[data.length - 1];
   const lastIndex = data.length - 1;
 
@@ -517,8 +630,11 @@ export function ProgressLineChart({ data, summary }: { data: ProgressDatum[]; su
         {width > 0 && (
           <svg width={width} height={HEIGHT} aria-hidden="true" className="block">
             <AreaGradient id={gradient} color={BRAND} />
+            <AreaGradient id={startedGradient} color={TEAL} />
             <GridAndAxis ticks={ticks} y={y} width={width} />
             <XLabels labels={data.map((point) => point.label)} x={x} plotWidth={plotWidth} />
+            {/* Started (always at or above Completed) washes first, Completed's wash sits on top of it. */}
+            {startedAreaPath && <path d={startedAreaPath} fill={`url(#${startedGradient})`} />}
             {areaPath && <path d={areaPath} fill={`url(#${gradient})`} />}
             <path
               d={startedPath}
@@ -550,6 +666,12 @@ export function ProgressLineChart({ data, summary }: { data: ProgressDatum[]; su
                 <text x={x(lastIndex) + 8} y={y(last.totalCompleted) - 8} fontSize="12" fontWeight="600" fill={INK}>
                   {pts(last.totalCompleted)}
                 </text>
+                {/* Label the Started end too, unless it would sit on top of the Completed label. */}
+                {Math.abs(y(last.totalStarted) - y(last.totalCompleted)) > 16 && (
+                  <text x={x(lastIndex) + 8} y={y(last.totalStarted) - 8} fontSize="12" fontWeight="600" fill={INK}>
+                    {pts(last.totalStarted)}
+                  </text>
+                )}
               </>
             )}
             {hover !== null && hovered && (

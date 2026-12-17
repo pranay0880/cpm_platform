@@ -280,7 +280,8 @@ their own services.
   - Hover crosshair and tooltip; arrow-key reading; a "Show data table" for each chart.
 
 ### 8.6 Dashboards (`/`)
-- Everyone sees **Assigned to Me** (paginated) and their recent activity. Team Leads and Employees also see their progress over 30 days.
+- Everyone sees **Today** (`services/today.ts`, `components/dashboard/today.tsx`), which replaced the static Introduction: a greeting with the date, counts of overdue, due-today and in-progress tickets, a half-donut of their open work items by **Overdue / To do / Ready / In progress / In review** (overdue wins; Ready and In review are matched by status name, other statuses by category), the active sprint they have most work in (day x of y, points left, health), and their credit points this month with leaderboard rank. Chart colours are validated together (dataviz palette check).
+- Everyone sees **Assigned to Me** (8 per page) and their recent activity. Team Leads and Employees also see their progress over 30 days.
 - **Scrum Master** (`services/scrum-dashboard.ts`): sprint health with a burndown, team load and ready to close, for the projects they run.
 - **Manager** (`services/manager-dashboard.ts`):
   - Shows: portfolio health, the release timeline, overdue and at-risk items, workload, the throughput trend, and approvals waiting.

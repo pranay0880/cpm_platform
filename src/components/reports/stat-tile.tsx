@@ -4,10 +4,18 @@ import type { SprintHealthResult, SprintHealthStatus } from '@/lib/sprints/healt
 
 /** Soft tints for a tile's icon chip. Decoration only: values and labels always stay in the text inks. */
 const TONES = {
-  neutral: 'bg-zinc-100 text-zinc-700',
-  brand: 'bg-brand-50 text-brand-700',
-  sky: 'bg-sky-50 text-sky-700',
-  amber: 'bg-amber-50 text-amber-700',
+  neutral: 'bg-white text-zinc-700',
+  brand: 'bg-white text-brand-700',
+  sky: 'bg-white text-sky-700',
+  amber: 'bg-white text-amber-700',
+} as const;
+
+/** Each tile's surface: a light wash of its colour fading to white, with a matching edge. */
+const SURFACES = {
+  neutral: 'border-zinc-200 bg-gradient-to-br from-zinc-100 to-white',
+  brand: 'border-brand-100 bg-gradient-to-br from-brand-50 to-white',
+  sky: 'border-sky-100 bg-gradient-to-br from-sky-50 to-white',
+  amber: 'border-amber-100 bg-gradient-to-br from-amber-50 to-white',
 } as const;
 export type StatTone = keyof typeof TONES;
 
@@ -92,9 +100,9 @@ export function StatTile({
     <div
       // Focusable when it has a tooltip but no link, so keyboard users can see the hint too.
       tabIndex={hint && !href ? 0 : undefined}
-      className={`group relative rounded-lg border border-zinc-200 bg-white px-3 py-2 shadow-[0_1px_2px_rgb(0_0_0/0.04)] motion-safe:transition ${
+      className={`group relative rounded-lg border ${SURFACES[tone]} px-3 py-2 shadow-tile motion-safe:transition ${
         interactive
-          ? 'hover:-translate-y-px hover:border-zinc-300 hover:shadow-md focus-within:border-brand-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700'
+          ? 'hover:-translate-y-px hover:border-zinc-300 hover:shadow-card focus-within:border-brand-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700'
           : ''
       }`}
     >
@@ -102,7 +110,7 @@ export function StatTile({
         {icon && (
           <span
             aria-hidden="true"
-            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${TONES[tone]}`}
+            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md shadow-sm ring-1 ring-black/5 ${TONES[tone]}`}
           >
             <svg width="12" height="12" viewBox="0 0 16 16">
               {STAT_ICONS[icon]}
@@ -138,7 +146,7 @@ export function StatTile({
         {percent !== null && <span className="ml-auto text-xs text-zinc-500 tabular-nums">{percent}%</span>}
       </dd>
       {percent !== null && (
-        <dd aria-hidden="true" className="mt-1.5 h-1 overflow-hidden rounded-full bg-zinc-100">
+        <dd aria-hidden="true" className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/80 ring-1 ring-black/5">
           <span className={`block h-full rounded-full ${SHARE_FILL[tone]}`} style={{ width: `${percent}%` }} />
         </dd>
       )}
@@ -196,6 +204,27 @@ export function SprintHealthBadge({
   showDetail?: boolean;
 }) {
   const style = HEALTH_STYLE[health.status];
+  const iconColor = style.color === '#fbb315' ? '#0b0b0b' : '#ffffff';
+  if (!showDetail) {
+    // Compact chip for inline use (e.g. next to a sprint name).
+    return (
+      <span
+        className={`inline-flex items-center gap-1 rounded-full py-0.5 pr-2 pl-0.5 text-xs font-semibold text-zinc-900 ring-1 ${style.surface}`}
+      >
+        <span
+          aria-hidden="true"
+          className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full"
+          style={{ background: style.color, color: iconColor }}
+        >
+          <svg width="10" height="10" viewBox="0 0 16 16">
+            {style.glyph}
+          </svg>
+        </span>
+        <span className="sr-only">Sprint health: </span>
+        {health.label}
+      </span>
+    );
+  }
   return (
     <div className={`inline-flex items-start gap-2 rounded-xl px-3 py-2 ring-1 ${style.surface}`}>
       <span

@@ -97,14 +97,14 @@ export function DropColumn({
         }
       }}
       title={refuses ? DONE_LOCKED_MESSAGE : undefined}
-      className={`min-h-16 space-y-2 rounded p-2 transition-colors ${
+      className={`min-h-20 space-y-2 rounded-lg p-2 transition-colors ${
         refuses
           ? 'cursor-not-allowed bg-zinc-100 opacity-60'
           : over
-            ? 'bg-brand-100 ring-2 ring-brand-600'
+            ? 'bg-brand-50 ring-2 ring-brand-600 ring-inset'
             : dragging
-              ? 'bg-brand-50'
-              : 'bg-zinc-50'
+              ? 'bg-brand-50/60 ring-1 ring-brand-200 ring-dashed ring-inset'
+              : 'bg-zinc-50/80'
       }`}
     >
       {refuses && (
@@ -144,9 +144,9 @@ export function DraggableCard({
         setDragging({ taskCode, canDone });
       }}
       onDragEnd={() => setDragging(null)}
-      className={`rounded border border-l-4 border-zinc-200 ${accentClass} bg-white p-2.5 shadow-sm ${
+      className={`group/card rounded-md border border-l-[3px] border-zinc-200/80 ${accentClass} bg-white p-3 shadow-[0_1px_2px_rgb(45_50_130/0.05)] transition hover:-translate-y-px hover:shadow-tile ${
         canMove ? 'cursor-grab active:cursor-grabbing' : ''
-      } ${dragging?.taskCode === taskCode ? 'opacity-50' : ''}`}
+      } ${dragging?.taskCode === taskCode ? 'rotate-1 opacity-50 ring-2 ring-brand-600' : ''}`}
     >
       {children}
     </li>

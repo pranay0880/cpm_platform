@@ -83,10 +83,11 @@ async function ProfileView({ id, activityLimit }: { id: Promise<string>; activit
   const viewer = await requireUser();
   const [personId, limit] = await Promise.all([id, activityLimit]);
   await io();
+  const now = new Date();
   const profile = await getUserProfile(personId, {
     includeActivity: canViewPersonActivity(viewer, personId),
     activityLimit: limit,
-    now: new Date(),
+    now,
   });
   if (!profile) {
     notFound();
@@ -129,7 +130,10 @@ async function ProfileView({ id, activityLimit }: { id: Promise<string>; activit
           </p>
           {isSelf && <EmailToggle on={emailOn} configured={emailConfigured()} save={setMyEmailNotifications} />}
           <p className="mt-1 text-sm">
-            <Link href="/credits" className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-900 hover:bg-amber-100">
+            <Link
+              href="/credits"
+              className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-900 hover:bg-amber-100"
+            >
               <span aria-hidden="true">★</span>
               {credits.total} credit points
               <span className="font-normal text-amber-800">· {credits.thisMonth} this month</span>
@@ -223,6 +227,7 @@ async function ProfileView({ id, activityLimit }: { id: Promise<string>; activit
           <Panel title="Activity log">
             <div className="max-h-[36rem] overflow-y-auto">
               <ActivityLog
+                now={now}
                 activity={activity}
                 more={
                   profile.activityHasMore
