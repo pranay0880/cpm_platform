@@ -242,6 +242,17 @@ export type ChannelEvent = { actorId: string; projectId: ObjectId } & (
   | { kind: 'comment'; task: TaskRef; excerpt: string }
   | { kind: 'sprint_started' | 'sprint_completed'; sprintName: string; detail: string | null; href: string }
   | { kind: 'poker'; sessionName: string; detail: string; href: string }
+  | {
+      kind: 'leave_added' | 'leave_removed';
+      personId: string;
+      /** e.g. "22 Dec – 26 Dec 2026". */
+      dates: string;
+      /** e.g. "Annual leave: family trip". */
+      leave: string;
+      /** This project's tickets assigned to them and due during the leave (added only). */
+      dueTasks: { taskCode: string; title: string; due: string }[];
+      href: string;
+    }
 );
 
 function eventKey(event: ChannelEvent): TeamsEventKey {
@@ -251,6 +262,9 @@ function eventKey(event: ChannelEvent): TeamsEventKey {
     case 'sprint_started':
     case 'sprint_completed':
       return 'sprint';
+    case 'leave_added':
+    case 'leave_removed':
+      return 'leave';
     default:
       return event.kind;
   }
@@ -290,6 +304,7 @@ async function announceNow(event: ChannelEvent): Promise<void> {
     event.actorId,
     event.kind === 'created' ? event.assigneeId : null,
     event.kind === 'assigned' ? event.to : null,
+    event.kind === 'leave_added' || event.kind === 'leave_removed' ? event.personId : null,
   ]);
   const name = (id: string | null) => (id ? (people.get(id)?.name ?? 'a former user') : 'nobody');
   const actor = name(event.actorId);
@@ -356,6 +371,33 @@ async function announceNow(event: ChannelEvent): Promise<void> {
         url: link(event.href),
       };
       break;
+    case 'leave_added':
+    case 'leave_removed': {
+      const person = name(event.personId);
+      const byOther = event.actorId !== event.personId ? ` (added by ${actor})` : '';
+      const shown = event.dueTasks.slice(0, 5);
+      card = {
+        context,
+        headline:
+          event.kind === 'leave_added'
+            ? `${person} is on leave: ${event.dates}${byOther}`
+            : `${actor} removed ${person}’s leave: ${event.dates}`,
+        title: event.leave,
+        facts:
+          event.kind === 'leave_added' && shown.length > 0
+            ? [
+                ...shown.map((task) => ({ title: `Due ${task.due}`, value: `${task.taskCode} ${task.title}` })),
+                ...(event.dueTasks.length > shown.length
+                  ? [{ title: 'And', value: `${event.dueTasks.length - shown.length} more due meanwhile` }]
+                  : []),
+              ]
+            : event.kind === 'leave_added'
+              ? [{ title: 'Due meanwhile', value: 'Nothing assigned to them' }]
+              : undefined,
+        url: link(event.href),
+      };
+      break;
+    }
   }
   await deliver(doc, card);
 }

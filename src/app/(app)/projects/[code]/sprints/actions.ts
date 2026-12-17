@@ -15,6 +15,7 @@ import { notify } from '@/lib/services/notifications';
 import { announce } from '@/lib/services/teams';
 import { formatDate } from '@/lib/format';
 import { createNextSprint, retryOnDuplicateKey } from '@/lib/services/sprint-next';
+import { awardSprintCompleted, awardSprintStarted, safelyAward } from '@/lib/services/credits';
 import { companyToday } from '@/lib/sprints/next';
 
 export interface SprintActionState {
@@ -51,6 +52,8 @@ const completeInput = z
   .object({
     target: z.union([z.literal(BACKLOG), z.literal(NEW_SPRINT), z.string().refine((value) => ObjectId.isValid(value))]),
     createNext: z.boolean(),
+    goalAchieved: z.boolean(),
+    retroDone: z.boolean(),
   })
   .refine((input) => input.target !== NEW_SPRINT || input.createNext, {
     message: 'Tick “Create the next sprint” to move work into it.',
@@ -161,6 +164,8 @@ export async function startSprint(
     if (!started) {
       return { error: 'Someone else changed this sprint. Reload and try again.' };
     }
+    // Planning on time: started on or before its planned start date (the date before this start).
+    await safelyAward('sprint started', () => awardSprintStarted({ project, sprint, actorId: user.id, at: now }));
     // Everyone with work in the sprint hears that it started, and when it ends.
     const endDate = toDate(input.endDate);
     await notify({
@@ -209,6 +214,8 @@ export async function completeSprint(
   const parsed = completeInput.safeParse({
     target: formData.get('target') ?? BACKLOG,
     createNext: formData.get('createNext') === 'on',
+    goalAchieved: formData.get('goalAchieved') === 'on',
+    retroDone: formData.get('retroDone') === 'on',
   });
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? 'Choose where unfinished work goes.' };
@@ -242,7 +249,7 @@ export async function completeSprint(
     const items = await tasksCollection
       .find(
         { sprintId: sprint._id, type: { $nin: ['epic', 'subtask'] } },
-        { projection: { taskCode: 1, statusId: 1, storyPoints: 1, releaseId: 1 } },
+        { projection: { taskCode: 1, statusId: 1, storyPoints: 1, releaseId: 1, assigneeId: 1, type: 1 } },
       )
       .toArray();
     const statusById = new Map(project.statuses.map((status) => [status.id, status]));
@@ -271,7 +278,16 @@ export async function completeSprint(
           .collection<SprintDoc>(COLLECTIONS.sprints)
           .updateOne(
             { _id: sprint._id, state: 'active' },
-            { $set: { state: 'closed', completedAt: now, completedPoints, updatedAt: now } },
+            {
+              $set: {
+                state: 'closed',
+                completedAt: now,
+                completedPoints,
+                goalAchieved: parsed.data.goalAchieved,
+                retroDone: parsed.data.retroDone,
+                updatedAt: now,
+              },
+            },
             { session },
           );
         if (result.modifiedCount === 0) {
@@ -333,6 +349,20 @@ export async function completeSprint(
     }
     const created = outcome.created;
     next = outcome.target;
+    // Credit points: QA pass per closed ticket, and the team credits to whoever runs the project.
+    await safelyAward('sprint completed', () =>
+      awardSprintCompleted({
+        project,
+        sprint,
+        actorId: user.id,
+        at: now,
+        doneItems: items.filter(isDone),
+        unfinishedCount: unfinished.length,
+        doneIds: new Set(project.statuses.filter((status) => status.category === 'done').map((status) => status.id)),
+        goalAchieved: parsed.data.goalAchieved,
+        retroDone: parsed.data.retroDone,
+      }),
+    );
     const doneCount = items.length - unfinished.length;
     const completedDetail =
       unfinished.length > 0

@@ -150,6 +150,8 @@ scripts/
 | `/tasks/[code]` | Full ticket page |
 | `/people/[id]`, `/profile` | Person profile (`/profile` redirects to your own) |
 | `/notifications`, `/approvals` | Notification list; approvals inbox |
+| `/credits` | Credit points: your points, leaderboard, rules (Managers edit the values) |
+| `/calendar` | Month calendar of due dates, sprints, releases, deadlines and leave; add and remove leave; `?task=` opens the ticket side panel |
 | `/create/work-item`, `/create/project` | Create forms |
 | `/attachments/[id]`, `/avatars/[userId]` | File streaming (route handlers) |
 | `/api/cron/reminders` | Daily job |
@@ -173,6 +175,9 @@ Document types are in `src/lib/db/types.ts`; collection names in `src/lib/db/col
 | `notifications` | One row per recipient per event, with an optional per-day `dedupeKey` | `services/notifications.ts` |
 | `poker_sessions` | Items, votes and a `version` counter for optimistic concurrency | `services/poker.ts` |
 | `teams_channels` | Encrypted webhook URL, events and last post result, one per project | `services/teams.ts` |
+| `credits` | One credit award: person, rule, points, project, ticket or sprint, unique `sourceKey` | `services/credits.ts` |
+| `settings` | App-wide settings; `_id: "credits"` holds the points per rule and the blocker SLA | Credits page (Managers) |
+| `leaves` | Someone's leave: person, first and last day, type, note, who added it (informational) | `services/leave.ts` |
 | GridFS `attachments`, `avatars` | Files | Attachment and avatar actions |
 
 **Identity:** people are identified everywhere by their **AuthX EmpId** string (for example `E0007`), not by an ObjectId. That covers `assigneeId`, `reporterId`, `actorId`, `watcherIds` and `scrumMasterIds`.
@@ -181,7 +186,7 @@ Document types are in `src/lib/db/types.ts`; collection names in `src/lib/db/col
 
 **Dates:** sprint and due dates are stored as UTC midnight of the calendar day. "Today" is computed in `APP_TIME_ZONE` (default `Asia/Kolkata`).
 
-**Indexes** are listed in one place, `src/lib/db/indexes.ts` (21 indexes), and created when a server instance first
+**Indexes** are listed in one place, `src/lib/db/indexes.ts` (28 indexes, including 4 on `credits` and 2 on `leaves`), and created when a server instance first
 connects (a no-op when they exist; failures are logged, never block a request). `npm run db:indexes` does the same
 by hand and reports failures. Among them:
 - `sessions`: unique `tokenHash`, and a TTL on `expiresAt`, so MongoDB deletes expired sessions.
@@ -328,6 +333,29 @@ their own services.
 - **Avatars:** 20 original SVG presets (5 boys, 5 girls, 5 animals, 5 flowers; `lib/avatars/presets.ts`), or an uploaded photo in GridFS `avatars` (up to 1 MB). Stored in `userSettings`.
 - **Attachments:** GridFS `attachments`, up to 4 MB each and 10 per ticket. Images, PDF, text, CSV, JSON, ZIP and Office files are allowed; SVG and HTML are refused (`lib/attachments/rules.ts`). Files are streamed by `/attachments/[id]`.
 
+### 8.14 Calendar (`/calendar`)
+- **Data** (`services/calendar.ts`): ticket due dates, sprint start and end dates, release target dates and project deadlines between the first and last day shown. **My work** (default) shows tickets assigned to you plus the sprints, releases and deadlines of projects where you have work or are a Scrum Master; **Everyone** shows all. A project filter narrows either. Archived projects are left out.
+- **Page** (`app/(app)/calendar/page.tsx`): a Monday-first month grid (tablet and up) with up to 3 items per day and "+ n more"; an agenda list of dated days on phones. Previous / Today / Next; state is in the URL (`month`, `scope`, `project`).
+- **Marks:** tickets show their type icon; sprint start ▶, sprint end ■, release ◆, deadline ⚑, so kinds differ by more than colour. Overdue tickets (due before today, not done) are red; done items are struck through. Today is outlined.
+- **Tickets open in the side panel** (`?task=P1-0004`, the same panel as the board); other items link to their sprint board, release page or project settings.
+- **Leave** (`services/leave.ts`, `lib/leave/rules.ts`, collection `leaves`): entered in Project Hub for planning only (no approval; formal leave stays with HR). Anyone can add leave for anyone, from **Add leave** under the calendar (who, first and last day, type: annual, sick, personal, half day or other; optional note). At most 90 days per entry; overlapping leave for the same person is refused. Each day shows as ◐ in light green on the calendar, and the month's leave is listed below it with who added it and a **Remove** button (two-step confirm), shown only to the person on leave, whoever added it, and Managers; the server enforces the same rule in the delete filter. Leave shown: everyone's under Everyone; otherwise the people of the projects shown (assignees and Scrum Masters, plus you).
+- **Due while on leave:** a ticket due on a day its assignee is on leave gets ⚠ on the calendar, and a warning under its due date on the ticket page and side panel.
+- **Updates when leave changes** (`services/leave-updates.ts`, after the response, never failing the change): for every active project the person has tickets in or is a Scrum Master of,
+  - a **Teams post** (event **Leave added or removed**, on by default for new channels; existing channels tick it in Settings → Teams) saying who is on leave and when, with up to 5 of their tickets in that project due meanwhile;
+  - when added, a **bell notification** (`due_during_leave`, not emailed) for each of their open tickets due during the leave, to the person and the project's Scrum Masters (up to 20 per project; never to whoever added it).
+
+### 8.13 Credit points (`/credits`)
+- **Rules** (`lib/credits/rules.ts`): 15 rules with default points; Managers change the values and the blocker SLA on `/credits` (stored in `settings` `_id: "credits"`). New values apply to credits earned from then on. *Delivered within budget* is listed but inactive until budgets exist.
+- **Who earns them:** ticket rules go to the assignee; resolving a blocker goes to the resolver; sprint and project rules go to the project's Scrum Masters (the acting Manager when there are none; for project completion, also the Manager who completes it).
+- **When** (`services/credits.ts`, all awards after the change is saved, through `safelyAward`, so a credit error never fails the change):
+  - *Ticket closed* (status menu, board drag, or approval into Done): story points × value, within its active sprint by the end date, before its due date, critical bug (bug with Urgent priority). Story, bug, spike and task only. **Reopening takes these back**; closing again pays again.
+  - *Start sprint:* planning on time, when started on or before its planned start date.
+  - *Complete sprint:* QA pass for each closed ticket that was never moved out of Done (from the activity log); sprint on time, zero spillover, and the two ticks in the dialog: **Sprint goal achieved** (only when the sprint has a goal) and **Sprint retrospective completed**. Saved on the sprint as `goalAchieved` and `retroDone`.
+  - *Blocker resolved:* tickets can be **marked blocked** with a reason by anyone (notifies the assignee and followers; red badge on board cards; recorded in History). Resolving it within the SLA (default 24 hours) earns credits, unless the resolver raised it.
+  - *Complete project* (Settings → Delivery, Managers only, closes the project): within the deadline, before the deadline (extra), and all milestones achieved (every release marked released by its target date). Releases are marked released on their page (whoever runs the project).
+- **Never paid twice:** each award has a unique `sourceKey` (e.g. `close:<taskId>:story_point`); awards are upserts, so retries and double clicks change nothing.
+- **Where it shows:** `/credits` (your points this month and all time, latest credits, leaderboard by this month, last month or all time and by project, with 🥇🥈🥉 for the top three; the rules table), and a points badge on every profile.
+
 ---
 
 ## 9. Configuration
@@ -391,6 +419,8 @@ A full audit has not been done.
 | Notifications (in-app, email, daily reminders) | Built |
 | Approvals, planning poker, Teams posts | Built |
 | Attachments, avatars, profiles | Built |
+| Credit points: rules, leaderboard, blocked flag, project deadline and completion, mark release released | Built (2026-12-17) |
+| Calendar page (due dates, sprints, releases, deadlines, leave with due-date warnings) | Built (2026-12-17); an Outlook/Teams feed is a later step |
 | User admin, departments and teams, audit log screen, status editor, restricted transitions, project closure approval | Not built |
 | Time logs, CSV export, risks, budgets, allocation | Not built |
 

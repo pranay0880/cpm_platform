@@ -75,7 +75,16 @@ export function BoardCardBody({
         </div>
       </dl>
 
-      <div className="mt-2 flex items-center gap-1.5">
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {card.blockedReason && (
+          <span
+            title={`Blocked: ${card.blockedReason}`}
+            className="rounded bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-900"
+          >
+            Blocked
+            <span className="sr-only">: {card.blockedReason}</span>
+          </span>
+        )}
         {card.awaitingApproval && (
           <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">
             Awaiting approval

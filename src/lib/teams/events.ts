@@ -7,6 +7,12 @@ export const TEAMS_EVENTS = [
   { key: 'comment', label: 'New comments', hint: 'With the first lines of the comment', defaultOn: false },
   { key: 'sprint', label: 'Sprint started or completed', hint: 'With dates and what was done', defaultOn: true },
   { key: 'poker', label: 'Planning poker started', hint: 'With a link to join', defaultOn: true },
+  {
+    key: 'leave',
+    label: 'Leave added or removed',
+    hint: 'For people with work in the project, with their tickets due meanwhile',
+    defaultOn: true,
+  },
 ] as const;
 
 export type TeamsEventKey = (typeof TEAMS_EVENTS)[number]['key'];

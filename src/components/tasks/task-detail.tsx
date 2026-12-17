@@ -37,11 +37,14 @@ import {
 } from '@/lib/auth/permissions';
 import { AWAITING_APPROVAL_MESSAGE } from '@/lib/tasks/approval';
 import { ApprovalDecisionForm } from '@/components/tasks/approval-panel';
+import { BlockerPanel } from '@/components/tasks/blocker-panel';
+import { getCreditSettings, isBlockerOverdue } from '@/lib/services/credits';
 import type { TaskApprovalView } from '@/lib/services/tasks';
 import { AssignToMe } from '@/components/tasks/assign-to-me';
 import { changeTaskSprint } from '@/app/(app)/projects/[code]/backlog/actions';
 import { formatBytes } from '@/lib/attachments/rules';
 import { dueDateInputValue, formatDueDate } from '@/lib/tasks/due-date';
+import { describeLeave, leaveOn } from '@/lib/services/leave';
 import { deleteAttachment, uploadAttachment } from '@/app/(app)/tasks/[code]/attachment-actions';
 import type { SessionUser } from '@/lib/auth/session';
 import { getTaskHistory, type HistoryEntry } from '@/lib/services/task-history';
@@ -50,6 +53,8 @@ import {
   addSubtask,
   changeTaskStatus,
   decideTaskApproval,
+  markBlocked,
+  resolveBlocker,
   updateTaskField,
 } from '@/app/(app)/tasks/[code]/actions';
 
@@ -303,12 +308,17 @@ export async function TaskDetail({ code, variant }: { code: Promise<string>; var
   const sectionLevel = panel ? 3 : 2;
   const Title = panel ? 'h2' : 'h1';
   const editable = canEditTask(user, { assigneeId: task.assignee?.id ?? null });
-  const [people, history, attachments] = await Promise.all([
+  // Warn when the ticket is due on a day its assignee is on leave (leave is entered on the calendar).
+  const dueLeave = task.dueDate && task.assignee ? await leaveOn(task.assignee.id, task.dueDate) : null;
+  const [people, history, attachments, creditSettings] = await Promise.all([
     // Everyone may set the assignee (canAssignTask), so everyone needs the people list.
     editable || canAssignTask() ? listActivePeople() : [],
     getTaskHistory(task.id, task.project.statuses),
     listAttachments(task.id),
+    getCreditSettings(),
   ]);
+  const slaHours = creditSettings.blockerSlaHours;
+  const blockedOverdue = task.blocked ? isBlockerOverdue(task.blocked.since, slaHours) : false;
   const isWorkItem = task.type !== 'epic' && task.type !== 'subtask';
   const mentionSuggestions = suggestedPeople(user, task.reporter, task.assignee);
   const save = (field: EditableFieldName) => updateTaskField.bind(null, task.taskCode, field);
@@ -397,6 +407,24 @@ export async function TaskDetail({ code, variant }: { code: Promise<string>; var
         />
       )}
 
+      {task.type !== 'epic' && (
+        <BlockerPanel
+          blocked={
+            task.blocked
+              ? {
+                  reason: task.blocked.reason,
+                  byName: task.blocked.by?.name ?? null,
+                  since: formatDateTime(task.blocked.since),
+                  overdue: blockedOverdue,
+                }
+              : null
+          }
+          slaHours={slaHours}
+          blockAction={markBlocked.bind(null, task.taskCode)}
+          resolveAction={resolveBlocker.bind(null, task.taskCode)}
+        />
+      )}
+
       <div className={`mt-2 grid grid-cols-1 gap-x-10 ${panel ? '' : 'lg:grid-cols-[minmax(0,1fr)_20rem]'}`}>
         <div>
           <Section level={sectionLevel} title="Details">
@@ -455,6 +483,23 @@ export async function TaskDetail({ code, variant }: { code: Promise<string>; var
                 >
                   {task.dueDate ? formatDueDate(task.dueDate) : 'None'}
                 </EditableField>
+                {dueLeave && task.assignee && (
+                  <p className="mt-1 flex gap-1 text-xs text-amber-900">
+                    <span aria-hidden="true" className="font-semibold">
+                      ⚠
+                    </span>
+                    <span>
+                      {task.assignee.name} is on leave that day ({describeLeave(dueLeave)}
+                      {dueLeave.start.getTime() === dueLeave.end.getTime()
+                        ? ''
+                        : `, ${formatDueDate(dueLeave.start)} – ${formatDueDate(dueLeave.end)}`}
+                      ).{' '}
+                      <a href={`/calendar?month=${task.dueDate!.toISOString().slice(0, 7)}`} className="underline">
+                        See calendar
+                      </a>
+                    </span>
+                  </p>
+                )}
               </Field>
               <Field label="Sprint">
                 {isWorkItem && task.sprintState !== 'closed' ? (

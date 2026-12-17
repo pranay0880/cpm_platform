@@ -205,6 +205,7 @@ export function CompleteSprintButton({
   projectCode,
   sprintId,
   sprintName,
+  goal,
   doneCount,
   openCount,
   reviewCodes,
@@ -214,6 +215,8 @@ export function CompleteSprintButton({
   projectCode: string;
   sprintId: string;
   sprintName: string;
+  /** The sprint goal, or '' when it has none. */
+  goal: string;
   doneCount: number;
   openCount: number;
   /** Items in review: the sprint can't be completed until these move on. */
@@ -226,6 +229,8 @@ export function CompleteSprintButton({
   const [state, action, pending] = useActionState(completeSprint.bind(null, projectCode, sprintId), undefined);
   const targetId = useId();
   const createId = useId();
+  const goalId = useId();
+  const retroId = useId();
   const blocked = reviewCodes.length > 0;
   // With no planned sprint to move into, creating the next one is the likely choice.
   const [createNext, setCreateNext] = useState(targets.length === 0 && nextSprintName !== null);
@@ -243,6 +248,36 @@ export function CompleteSprintButton({
             {openCount > 0 ? ' will move.' : '.'}
           </li>
         </ul>
+        <fieldset className="space-y-2 rounded-lg border border-zinc-200 px-3 py-2">
+          <legend className="px-1 text-xs font-semibold text-zinc-700">For the team’s credit points</legend>
+          {goal.trim() ? (
+            <div className="flex items-start gap-2">
+              <input
+                id={goalId}
+                type="checkbox"
+                name="goalAchieved"
+                className="mt-0.5 size-4 rounded border-zinc-300 text-brand-700 focus:ring-brand-700"
+              />
+              <label htmlFor={goalId} className="text-sm text-zinc-800">
+                Sprint goal achieved
+                <span className="block text-xs text-zinc-600">“{goal}”</span>
+              </label>
+            </div>
+          ) : (
+            <p className="text-xs text-zinc-600">This sprint had no goal, so “goal achieved” can’t be earned.</p>
+          )}
+          <div className="flex items-start gap-2">
+            <input
+              id={retroId}
+              type="checkbox"
+              name="retroDone"
+              className="mt-0.5 size-4 rounded border-zinc-300 text-brand-700 focus:ring-brand-700"
+            />
+            <label htmlFor={retroId} className="text-sm text-zinc-800">
+              Sprint retrospective completed
+            </label>
+          </div>
+        </fieldset>
         {nextSprintName && (
           <div className="flex items-start gap-2">
             <input

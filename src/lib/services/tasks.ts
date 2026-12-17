@@ -162,6 +162,8 @@ export interface TaskDetail {
   comments: { id: string; author: PersonRef | null; body: string; createdAt: Date }[];
   /** Null when the ticket never met an approval step. */
   approval: TaskApprovalView | null;
+  /** Set while something blocks the work. */
+  blocked: { reason: string; by: PersonRef | null; since: Date } | null;
 }
 
 /** AuthX people by EmpId, as the small shape pages need. */
@@ -223,6 +225,7 @@ export async function getTaskDetail(taskCode: string): Promise<TaskDetail | null
     ...comments.map((comment) => comment.authorId),
     task.approval?.requestedBy,
     task.approval?.decidedBy,
+    task.blocked?.by,
   ]);
   const statusOf = (statusId: string) => project.statuses.find((status) => status.id === statusId) ?? null;
   const sortedStatuses = [...project.statuses].sort((a, b) => a.order - b.order);
@@ -281,6 +284,9 @@ export async function getTaskDetail(taskCode: string): Promise<TaskDetail | null
       createdAt: comment.createdAt,
     })),
     approval: approvalView(task, project.statuses, people),
+    blocked: task.blocked
+      ? { reason: task.blocked.reason, by: people.get(task.blocked.by) ?? null, since: task.blocked.since }
+      : null,
   };
 }
 

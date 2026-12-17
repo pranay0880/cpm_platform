@@ -38,6 +38,8 @@ const ICONS = {
   sprint: icon('M8 2.5a5.5 5.5 0 1 0 5.5 5.5M8 5v3l2 1.5'),
   projectList: icon('M8 2 14 5 8 8 2 5zM2 8l6 3 6-3M2 11l6 3 6-3'),
   approvals: icon('M3 8.5 6 11.5 13 4.5M3 14h10'),
+  calendar: icon('M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2.5v3M10.5 2.5v3'),
+  credits: icon('M8 2l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.2 4.4 13.1l.7-4L2.2 6.3l4-.6z'),
 };
 
 /**
@@ -81,9 +83,21 @@ export function AppShell({ children }: { children: ReactNode }) {
                     Backlog
                   </SideLink>
                 </li>
-                <ApprovalsLink />
+                <li>
+                  <SideLink href="/credits" icon={ICONS.credits}>
+                    Credits
+                  </SideLink>
+                </li>
               </ul>
               <SidebarLists />
+              <ul className="mt-4 space-y-0.5">
+                <li>
+                  <SideLink href="/calendar" icon={ICONS.calendar}>
+                    Calendar
+                  </SideLink>
+                </li>
+                <ApprovalsLink />
+              </ul>
             </Suspense>
           </nav>
         </Sidebar>

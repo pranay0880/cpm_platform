@@ -52,6 +52,7 @@ const KIND: Record<NotificationType, { glyph: ReactNode; color: string; label: s
   sprint_ending: { glyph: GLYPHS.flag, color: 'bg-amber-600', label: 'Sprint ends today' },
   sprint_overdue: { glyph: GLYPHS.flag, color: 'bg-red-600', label: 'Sprint overdue' },
   poker_started: { glyph: GLYPHS.cards, color: 'bg-brand-700', label: 'Planning poker' },
+  due_during_leave: { glyph: GLYPHS.clock, color: 'bg-amber-600', label: 'Due during leave' },
 };
 
 /**

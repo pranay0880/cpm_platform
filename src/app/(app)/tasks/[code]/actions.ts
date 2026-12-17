@@ -23,6 +23,7 @@ import { EDIT_VALUE, EDITABLE_FIELDS, type EditableField } from '@/lib/tasks/edi
 import { commentExcerpt, mentionedIds } from '@/lib/mentions';
 import { audienceOf, notify, notifyAssignment, notifyStatusChange, watchTask } from '@/lib/services/notifications';
 import { announce } from '@/lib/services/teams';
+import { awardBlockerResolved, creditStatusChange, safelyAward } from '@/lib/services/credits';
 import { approvalOnMove, decideApproval, type ApprovalDecision } from '@/lib/services/approvals';
 import { AWAITING_APPROVAL_MESSAGE, isAwaitingApproval } from '@/lib/tasks/approval';
 
@@ -113,6 +114,16 @@ export async function changeTaskStatus(
     if (!moved) {
       return { error: 'Someone else changed this ticket. Reload and try again.' };
     }
+    // Closing pays credits to the assignee; reopening takes them back.
+    await safelyAward('status change', () =>
+      creditStatusChange({
+        task,
+        fromStatusId: task.statusId,
+        toStatusId: statusId.data,
+        doneIds: new Set(project.statuses.filter((status) => status.category === 'done').map((status) => status.id)),
+        at: now,
+      }),
+    );
     await notifyStatusChange({ actorId: user.id, task, project, statusId: statusId.data });
     announce({
       kind: 'status',
@@ -447,6 +458,135 @@ export async function decideTaskApproval(
     }
   } catch (cause) {
     console.error('decideTaskApproval failed', cause);
+    return { error: GENERIC_ERROR };
+  }
+  refresh();
+  return {};
+}
+
+const blockerReason = z
+  .string()
+  .trim()
+  .min(3, 'Say what is blocking it (at least 3 characters).')
+  .max(500, 'Use at most 500 characters.');
+
+/**
+ * Marks a ticket as blocked, with the reason. Anyone can raise a blocker, like a comment. Bound in the page:
+ * markBlocked.bind(null, taskCode). The form sends `reason`.
+ */
+export async function markBlocked(
+  taskCode: string,
+  _prev: ActionState | undefined,
+  formData: FormData,
+): Promise<ActionState> {
+  const user = await requireUser();
+  const reason = blockerReason.safeParse(formData.get('reason') ?? '');
+  if (!reason.success) {
+    return { error: reason.error.issues[0]?.message };
+  }
+  try {
+    const { task } = await loadTask(taskCode);
+    if (!task) {
+      return { error: 'This task no longer exists.' };
+    }
+    if (task.blocked) {
+      return { error: 'This ticket is already blocked.' };
+    }
+    const now = new Date();
+    const blocked = { reason: reason.data, by: user.id, since: now };
+    const saved = await inTransaction(async (session, tx) => {
+      const result = await tx
+        .collection<TaskDoc>(COLLECTIONS.tasks)
+        .updateOne(
+          { _id: task._id, $or: [{ blocked: null }, { blocked: { $exists: false } }] },
+          { $set: { blocked, updatedAt: now } },
+          { session },
+        );
+      if (result.matchedCount === 0) {
+        return false;
+      }
+      await tx.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne(
+        {
+          actorId: user.id,
+          action: 'task.blocked',
+          entityType: 'task',
+          entityId: task._id,
+          projectId: task.projectId,
+          before: null,
+          after: { reason: reason.data },
+          at: now,
+        },
+        { session },
+      );
+      return true;
+    });
+    if (!saved) {
+      return { error: 'Someone else blocked this ticket a moment ago. Reload to see why.' };
+    }
+    // The assignee and followers hear about it, as with a comment.
+    await notify({
+      type: 'commented',
+      actorId: user.id,
+      recipients: [...audienceOf(task)],
+      projectId: task.projectId,
+      task,
+      excerpt: `Blocked: ${commentExcerpt(reason.data, EXCERPT_LENGTH)}`,
+    });
+  } catch (cause) {
+    console.error('markBlocked failed', cause);
+    return { error: GENERIC_ERROR };
+  }
+  refresh();
+  return {};
+}
+
+/**
+ * Resolves a ticket's blocker. Anyone can, since the person who unblocks work is often not its assignee.
+ * Resolving someone else's blocker within the SLA earns credits. Bound: resolveBlocker.bind(null, taskCode).
+ */
+export async function resolveBlocker(taskCode: string): Promise<ActionState> {
+  const user = await requireUser();
+  try {
+    const { task } = await loadTask(taskCode);
+    if (!task) {
+      return { error: 'This task no longer exists.' };
+    }
+    const blocker = task.blocked;
+    if (!blocker) {
+      return {};
+    }
+    const now = new Date();
+    const saved = await inTransaction(async (session, tx) => {
+      const result = await tx
+        .collection<TaskDoc>(COLLECTIONS.tasks)
+        .updateOne(
+          { _id: task._id, 'blocked.since': blocker.since },
+          { $set: { blocked: null, updatedAt: now } },
+          { session },
+        );
+      if (result.matchedCount === 0) {
+        return false;
+      }
+      await tx.collection<Omit<ActivityDoc, '_id'>>(COLLECTIONS.activity).insertOne(
+        {
+          actorId: user.id,
+          action: 'task.unblocked',
+          entityType: 'task',
+          entityId: task._id,
+          projectId: task.projectId,
+          before: { reason: blocker.reason, since: blocker.since },
+          after: null,
+          at: now,
+        },
+        { session },
+      );
+      return true;
+    });
+    if (saved) {
+      await safelyAward('blocker', () => awardBlockerResolved({ task, blocker, resolverId: user.id, at: now }));
+    }
+  } catch (cause) {
+    console.error('resolveBlocker failed', cause);
     return { error: GENERIC_ERROR };
   }
   refresh();

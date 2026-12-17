@@ -18,4 +18,10 @@ export const COLLECTIONS = {
   pokerSessions: 'poker_sessions',
   // One per project that posts to a Microsoft Teams channel; the webhook URL is encrypted (src/lib/services/teams.ts).
   teamsChannels: 'teams_channels',
+  // Credit points earned (src/lib/services/credits.ts).
+  credits: 'credits',
+  // App-wide settings, one document per area (e.g. _id "credits": rule values).
+  settings: 'settings',
+  // Leave entered in Project Hub, shown on the calendar (src/lib/services/leave.ts).
+  leaves: 'leaves',
 } as const;

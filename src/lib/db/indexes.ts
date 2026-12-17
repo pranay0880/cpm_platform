@@ -55,6 +55,11 @@ export const INDEXES: readonly IndexDefinition[] = [
   { collection: COLLECTIONS.tasks, key: { parentId: 1 } },
   { collection: COLLECTIONS.tasks, key: { epicId: 1 } },
   { collection: COLLECTIONS.tasks, key: { assigneeId: 1, updatedAt: -1 } },
+  // Calendar: tickets due in a date range, by project.
+  { collection: COLLECTIONS.tasks, key: { projectId: 1, dueDate: 1 } },
+  // Leave overlapping a date range, per person.
+  { collection: COLLECTIONS.leaves, key: { personId: 1, startDate: 1 } },
+  { collection: COLLECTIONS.leaves, key: { startDate: 1, endDate: 1 } },
 
   // Comments on a ticket, newest first.
   { collection: COLLECTIONS.comments, key: { taskId: 1, createdAt: -1 } },
@@ -63,6 +68,12 @@ export const INDEXES: readonly IndexDefinition[] = [
   { collection: COLLECTIONS.activity, key: { entityType: 1, entityId: 1, at: 1 } },
   { collection: COLLECTIONS.activity, key: { projectId: 1, action: 1, at: 1 } },
   { collection: COLLECTIONS.activity, key: { actorId: 1, at: -1 } },
+
+  // Credits: one award per event; leaderboards by period and project; a person's history; reopen take-back.
+  { collection: COLLECTIONS.credits, key: { sourceKey: 1 }, options: { unique: true } },
+  { collection: COLLECTIONS.credits, key: { at: -1, projectId: 1 } },
+  { collection: COLLECTIONS.credits, key: { personId: 1, at: -1 } },
+  { collection: COLLECTIONS.credits, key: { taskId: 1 } },
 ];
 
 /** Creates every index in INDEXES. Returns the ones that failed (e.g. duplicates in existing data). */

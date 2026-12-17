@@ -2,6 +2,7 @@ import 'server-only';
 import type { ObjectId } from 'mongodb';
 import { getDb } from '@/lib/db/mongo';
 import { inTransaction } from '@/lib/db/transaction';
+import { creditStatusChange, safelyAward } from '@/lib/services/credits';
 import { COLLECTIONS } from '@/lib/db/collections';
 import type { ActivityDoc, CommentDoc, ProjectDoc, TaskApproval, TaskDoc } from '@/lib/db/types';
 import type { SessionUser } from '@/lib/auth/session';
@@ -170,6 +171,18 @@ export async function decideApproval(input: {
   });
   if (!saved) {
     return 'Someone else changed this ticket. Reload and try again.';
+  }
+  if (target.id !== current.id) {
+    // Approving into Done pays the close credits; rejecting out of Done (not normally possible) takes them back.
+    await safelyAward('approval', () =>
+      creditStatusChange({
+        task,
+        fromStatusId: current.id,
+        toStatusId: target.id,
+        doneIds: new Set(project.statuses.filter((status) => status.category === 'done').map((status) => status.id)),
+        at: now,
+      }),
+    );
   }
 
   await notify({

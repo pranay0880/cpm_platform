@@ -112,6 +112,11 @@ const VERBS: Record<ActivityDoc['action'], string> = {
   'sprint.created': 'created the sprint',
   'sprint.started': 'started the sprint',
   'sprint.completed': 'completed the sprint',
+  'task.blocked': 'marked as blocked',
+  'task.unblocked': 'resolved the blocker on',
+  'release.released': 'released',
+  'project.deadline_changed': 'changed the deadline of',
+  'project.completed': 'completed the project',
 };
 
 const CATEGORY_ORDER: Record<StatusCategory, number> = { todo: 0, in_progress: 1, done: 2 };

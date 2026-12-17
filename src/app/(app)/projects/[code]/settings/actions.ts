@@ -2,7 +2,15 @@
 
 import { refresh } from 'next/cache';
 import { requireUser } from '@/lib/auth/dal';
-import { canEditWorkflow, canManageScrumMasters, canManageTeamsChannel } from '@/lib/auth/permissions';
+import {
+  canCreateProject,
+  canEditWorkflow,
+  canManageReleases,
+  canManageScrumMasters,
+  canManageTeamsChannel,
+} from '@/lib/auth/permissions';
+import { completeProject, setProjectDeadline } from '@/lib/services/project-delivery';
+import { CREDIT_RULE_BY_ID } from '@/lib/credits/rules';
 import { setApprovalStatuses } from '@/lib/services/workflow';
 import { getProjectRoles, setProjectScrumMasters } from '@/lib/services/project-roles';
 import { disconnectTeamsChannel, saveTeamsChannel, sendTeamsTest } from '@/lib/services/teams';
@@ -174,6 +182,69 @@ export async function saveApprovalSteps(
     };
   } catch (cause) {
     console.error('saveApprovalSteps failed', cause);
+    return { error: GENERIC_ERROR };
+  }
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Sets or clears the project deadline. Whoever runs the project. The form sends `deadline` (yyyy-mm-dd or ''). */
+export async function saveProjectDeadline(
+  projectCode: string,
+  _prev: TeamsActionState | undefined,
+  formData: FormData,
+): Promise<TeamsActionState> {
+  const user = await requireUser();
+  const project = await getProjectRoles(projectCode);
+  if (!project) {
+    return { error: GONE };
+  }
+  if (!canManageReleases(user, project)) {
+    return { error: 'Only a Manager or this project’s Scrum Master can set the deadline.' };
+  }
+  const raw = String(formData.get('deadline') ?? '').trim();
+  if (raw && !DAY.test(raw)) {
+    return { error: 'Enter a valid date.' };
+  }
+  try {
+    const error = await setProjectDeadline({
+      projectId: project._id,
+      actorId: user.id,
+      deadline: raw ? new Date(`${raw}T00:00:00Z`) : null,
+    });
+    if (error) {
+      return { error };
+    }
+  } catch (cause) {
+    console.error('saveProjectDeadline failed', cause);
+    return { error: GENERIC_ERROR };
+  }
+  refresh();
+  return { message: raw ? 'Deadline saved.' : 'Deadline cleared.' };
+}
+
+/** Completes the project and pays the project credit points. Managers only. */
+export async function completeProjectAction(projectCode: string): Promise<TeamsActionState> {
+  const user = await requireUser();
+  const project = await getProjectRoles(projectCode);
+  if (!project) {
+    return { error: GONE };
+  }
+  if (!canCreateProject(user)) {
+    return { error: 'Only a Manager can complete a project.' };
+  }
+  try {
+    const result = await completeProject({ projectId: project._id, actorId: user.id });
+    if ('error' in result) {
+      return { error: result.error };
+    }
+    refresh();
+    const names = result.earned.map((id) => CREDIT_RULE_BY_ID.get(id)?.label.toLowerCase()).filter(Boolean);
+    return {
+      message: names.length > 0 ? `Project completed. Credits earned: ${names.join(', ')}.` : 'Project completed.',
+    };
+  } catch (cause) {
+    console.error('completeProject failed', cause);
     return { error: GENERIC_ERROR };
   }
 }

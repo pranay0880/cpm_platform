@@ -3,21 +3,26 @@ import Link from 'next/link';
 import type { MonthlyProgress, ProfileActivity } from '@/lib/services/profile';
 import { formatDate, formatDateTime, formatTime } from '@/lib/format';
 import { ProgressLineChart } from '@/components/reports/charts';
+import { StatTile, type STAT_ICONS, type StatTone } from '@/components/reports/stat-tile';
 
 export const pts = (value: number) => `${value} ${value === 1 ? 'pt' : 'pts'}`;
 export const items = (value: number) => `${value} ${value === 1 ? 'item' : 'items'}`;
 
-/** One tile: a label on top, a big number, and a smaller line beside it. */
-export function Stat({ label, value, note }: { label: ReactNode; value: number | string; note?: string }) {
-  return (
-    <div className="rounded-md border border-zinc-200 px-4 py-3">
-      <dt className="text-xs font-medium uppercase tracking-wide text-zinc-600">{label}</dt>
-      <dd className="mt-1">
-        <span className="text-2xl font-semibold text-zinc-900">{value}</span>
-        {note && <span className="ml-1.5 text-sm text-zinc-700">{note}</span>}
-      </dd>
-    </div>
-  );
+/** One KPI tile (StatTile): a label, a big number, and a smaller note beside it, with an optional icon. */
+export function Stat({
+  label,
+  value,
+  note,
+  icon,
+  tone,
+}: {
+  label: ReactNode;
+  value: number | string;
+  note?: string;
+  icon?: keyof typeof STAT_ICONS;
+  tone?: StatTone;
+}) {
+  return <StatTile label={label} value={value} unit={note} icon={icon} tone={tone} />;
 }
 
 /** Tiles for the last 30 days plus the line graph of points started and completed. */
@@ -27,11 +32,23 @@ export function ProgressSummary({ progress, whose }: { progress: MonthlyProgress
   const first = progress.days[0];
   return (
     <div>
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Completed (30 days)" value={month.completedItems} note={pts(month.completedPoints)} />
-        <Stat label="Started (30 days)" value={month.startedItems} note={pts(month.startedPoints)} />
-        <Stat label="Completed (7 days)" value={progress.lastWeekPoints} note="pts" />
-        <Stat label="Comments (30 days)" value={month.comments} />
+      <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        <Stat
+          label="Completed (30 days)"
+          value={month.completedItems}
+          note={pts(month.completedPoints)}
+          icon="check"
+          tone="brand"
+        />
+        <Stat
+          label="Started (30 days)"
+          value={month.startedItems}
+          note={pts(month.startedPoints)}
+          icon="play"
+          tone="sky"
+        />
+        <Stat label="Completed (7 days)" value={progress.lastWeekPoints} note="pts" icon="trend" tone="brand" />
+        <Stat label="Comments (30 days)" value={month.comments} icon="bubble" />
       </dl>
       <p className="mt-4 text-xs text-zinc-600">
         Running total of story points on {whose} tickets started and completed each day

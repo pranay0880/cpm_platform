@@ -2,7 +2,16 @@ import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { requireUser } from '@/lib/auth/dal';
-import { canEditWorkflow, canManageScrumMasters, canManageTeamsChannel } from '@/lib/auth/permissions';
+import {
+  canCreateProject,
+  canEditWorkflow,
+  canManageReleases,
+  canManageScrumMasters,
+  canManageTeamsChannel,
+} from '@/lib/auth/permissions';
+import { getProjectDelivery, type ProjectDelivery } from '@/lib/services/project-delivery';
+import { DeadlineForm } from '@/components/projects/deadline-form';
+import { ConfirmAction } from '@/components/ui/confirm-action';
 import { getProjectStatuses } from '@/lib/services/workflow';
 import { canRequireApproval, statusAfterApproval } from '@/lib/tasks/approval';
 import { ApprovalStepsForm } from '@/components/projects/approval-steps-form';
@@ -10,13 +19,15 @@ import { findPeople } from '@/lib/authx/directory';
 import { getProjectRoles, listScrumMasterCandidates } from '@/lib/services/project-roles';
 import { getTeamsChannel, teamsSecretConfigured } from '@/lib/services/teams';
 import { TEAMS_EVENTS } from '@/lib/teams/events';
-import { formatDateTime } from '@/lib/format';
+import { formatDate, formatDateTime } from '@/lib/format';
 import { ProjectTabs } from '@/components/projects/project-tabs';
 import { TeamsChannelForm } from '@/components/projects/teams-channel-form';
 import { ScrumMastersForm } from '@/components/projects/scrum-masters-form';
 import {
   disconnectTeams,
+  completeProjectAction,
   saveApprovalSteps,
+  saveProjectDeadline,
   saveScrumMasters,
   saveTeamsSettings,
   sendTeamsTestMessage,
@@ -46,11 +57,12 @@ async function SettingsView({ code }: { code: Promise<string> }) {
     notFound();
   }
   const canChooseScrumMasters = canManageScrumMasters(user);
-  const [channel, scrumMasters, candidates, statuses] = await Promise.all([
+  const [channel, scrumMasters, candidates, statuses, delivery] = await Promise.all([
     getTeamsChannel(project._id),
     findPeople(project.scrumMasterIds),
     canChooseScrumMasters ? listScrumMasterCandidates() : Promise.resolve([]),
     getProjectStatuses(project._id),
+    getProjectDelivery(project._id),
   ]);
   const canEditSteps = canEditWorkflow(user, project);
   const approvalNames = statuses.filter((status) => status.requiresApproval).map((status) => status.name);
@@ -101,6 +113,16 @@ async function SettingsView({ code }: { code: Promise<string> }) {
           <p className="mt-2 text-sm text-zinc-700">Only a Manager can change this.</p>
         )}
       </section>
+
+      {delivery && (
+        <DeliverySection
+          delivery={delivery}
+          canSetDeadline={canManageReleases(user, project)}
+          canComplete={canCreateProject(user)}
+          deadlineAction={saveProjectDeadline.bind(null, projectCode)}
+          completeAction={completeProjectAction.bind(null, projectCode)}
+        />
+      )}
 
       <section aria-labelledby="workflow-heading" className="mt-10 max-w-3xl">
         <h2 id="workflow-heading" className="text-base font-semibold text-zinc-900">
@@ -182,6 +204,73 @@ async function SettingsView({ code }: { code: Promise<string> }) {
         {canManage && <SetupSteps open={!channel} />}
       </section>
     </>
+  );
+}
+
+/** Deadline, milestones and "Complete project": what the project credit points are measured against. */
+function DeliverySection({
+  delivery,
+  canSetDeadline,
+  canComplete,
+  deadlineAction,
+  completeAction,
+}: {
+  delivery: ProjectDelivery;
+  canSetDeadline: boolean;
+  canComplete: boolean;
+  deadlineAction: Parameters<typeof DeadlineForm>[0]['action'];
+  completeAction: Parameters<typeof ConfirmAction>[0]['action'];
+}) {
+  const closed = delivery.status === 'closed';
+  const released = delivery.releases.filter((release) => release.state === 'released').length;
+  return (
+    <section aria-labelledby="delivery-heading" className="mt-10 max-w-3xl">
+      <h2 id="delivery-heading" className="text-base font-semibold text-zinc-900">
+        Delivery
+      </h2>
+      <p className="mt-1 text-sm text-zinc-700">
+        The deadline and releases (milestones) decide the project credit points when a Manager completes the
+        project: delivered within or before the deadline, and every release released by its target date.
+      </p>
+      {closed ? (
+        <p className="mt-3 rounded-md bg-green-50 px-4 py-3 text-sm text-green-950">
+          <span className="font-semibold">Completed</span>
+          {delivery.completedAt ? ` on ${formatDate(delivery.completedAt)}` : ''}
+          {delivery.deadline ? ` · deadline ${formatDate(delivery.deadline)}` : ''}.
+        </p>
+      ) : canSetDeadline ? (
+        <div className="mt-4">
+          <DeadlineForm
+            key={delivery.deadline?.toISOString() ?? 'none'}
+            deadline={delivery.deadline ? delivery.deadline.toISOString().slice(0, 10) : null}
+            action={deadlineAction}
+          />
+        </div>
+      ) : (
+        <p className="mt-3 text-sm text-zinc-900">
+          Deadline: {delivery.deadline ? formatDate(delivery.deadline) : 'not set'}.{' '}
+          <span className="text-zinc-700">Only a Manager or this project’s Scrum Master can change it.</span>
+        </p>
+      )}
+      <p className="mt-4 text-sm text-zinc-900">
+        <span className="font-medium">Milestones:</span>{' '}
+        {delivery.releases.length === 0
+          ? 'no releases yet.'
+          : `${released} of ${delivery.releases.length} released. Mark a release as released on its page.`}
+      </p>
+      {!closed && canComplete && (
+        <div className="mt-4">
+          <ConfirmAction
+            label="Complete project"
+            confirmLabel="Yes, complete it"
+            confirmText={`This closes the project and pays its credit points to its Scrum Masters and you. It can’t be undone.${
+              delivery.deadline ? '' : ' No deadline is set, so the deadline credits can’t be earned.'
+            }`}
+            action={completeAction}
+          />
+        </div>
+      )}
+    </section>
   );
 }
 

@@ -70,7 +70,6 @@ export interface SprintReport {
   /** The sprint in focus: the one picked, else the active sprint, else the next planned one, else the latest completed. */
   current: SprintPanel | null;
   /** The last completed sprint before `current`, shown next to it for comparison. */
-  previous: SprintBurndown | null;
   /** Oldest to newest; an active sprint comes last as a "so far" bar. */
   velocity: VelocityBar[];
   /** Over completed sprints only. */
@@ -95,7 +94,7 @@ const dayLabel = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'shor
 
 const finishedAt = (sprint: SprintDoc) => (sprint.completedAt ?? sprint.endDate ?? sprint.updatedAt).getTime();
 
-/** Burndowns for the current and previous sprint, and the project's velocity. */
+/** The chosen sprint's burndown, and the project's velocity. */
 export async function getSprintReport(projectCode: string, sprintParam: string | null): Promise<SprintReport | null> {
   const db = await getDb();
   const project = await db
@@ -158,18 +157,11 @@ export async function getSprintReport(projectCode: string, sprintParam: string |
 
   const picked = sprintParam && ObjectId.isValid(sprintParam) ? ordered.find((s) => s._id.equals(sprintParam)) : null;
   const chosen = picked ?? active[0] ?? planned[0] ?? closed[0] ?? null;
-  // The previous sprint: the last one completed before the chosen sprint (any completed one, if it isn't).
-  const previousSprint = chosen
-    ? chosen.state === 'closed'
-      ? (closed.find((sprint) => finishedAt(sprint) < finishedAt(chosen)) ?? null)
-      : (closed[0] ?? null)
-    : null;
 
   return {
     project: { projectCode: project.projectCode, name: project.name },
     sprints: ordered.map((sprint) => ({ id: sprint._id.toHexString(), name: sprint.name, state: sprint.state })),
     current: chosen ? await panelFor(chosen, doneIds) : null,
-    previous: previousSprint ? await burndownFor(previousSprint, doneIds) : null,
     velocity: [...completedBars, ...activeBars],
     averageVelocity,
   };

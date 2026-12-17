@@ -41,6 +41,7 @@ export function toListSections(backlog: ProjectBacklog, canManageSprints = false
         projectCode,
         sprintId: section.sprintId,
         sprintName: section.name,
+        goal: section.goal,
         doneCount: done,
         openCount: section.rows.length - done,
         reviewCodes: section.rows.filter((row) => row.status && isReviewStatus(row.status)).map((row) => row.taskCode),

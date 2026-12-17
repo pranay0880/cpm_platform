@@ -9,6 +9,10 @@ import { Avatar } from '@/components/people/avatar';
 import { BurndownChart } from '@/components/reports/charts';
 import { TaskTypeIcon } from '@/components/tasks/task-icons';
 import { pts } from '@/components/people/progress';
+import { sprintHealth } from '@/lib/sprints/health';
+import { SprintHealthBadge, StatTile } from '@/components/reports/stat-tile';
+import { BurndownTable, CompletionBar } from '@/components/reports/sprint-details';
+import { BarLegend, SegmentedBar } from '@/components/reports/bars';
 
 const TONE: Record<SprintTimeLeft['tone'], string> = {
   neutral: 'bg-zinc-100 text-zinc-800',
@@ -20,9 +24,15 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 function SprintCard({ sprint }: { sprint: SprintHealth }) {
   const total = sprint.completedPoints + sprint.remainingPoints;
-  const percent = total > 0 ? Math.round((sprint.completedPoints / total) * 100) : 0;
+  const health = sprintHealth({
+    state: 'active',
+    burndown: sprint.burndown ?? [],
+    startPoints: sprint.burndown?.[0]?.remaining ?? sprint.committedPoints ?? total,
+    remainingPoints: sprint.remainingPoints,
+    overdue: sprint.timeLeft?.tone === 'overdue',
+  });
   return (
-    <article className="rounded-md border border-zinc-200 p-4">
+    <article className="rounded-2xl border border-zinc-200 bg-zinc-50/60 p-4 sm:p-5">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold text-zinc-900">
           <Link
@@ -42,58 +52,69 @@ function SprintCard({ sprint }: { sprint: SprintHealth }) {
         )}
       </div>
       {sprint.goal && <p className="mt-1 text-xs text-zinc-600">Goal: {sprint.goal}</p>}
-
       <div className="mt-3">
-        <div className="flex justify-between text-xs text-zinc-700">
-          <span>
-            {pts(sprint.completedPoints)} of {pts(total)} done
-          </span>
-          <span className="font-semibold text-zinc-900">{percent}%</span>
-        </div>
-        <div
-          role="progressbar"
-          aria-label={`${sprint.sprintName} points done`}
-          aria-valuenow={percent}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          className="mt-1 h-2 overflow-hidden rounded-full bg-zinc-100"
-        >
-          <div className="h-full rounded-full bg-brand-600" style={{ width: `${percent}%` }} />
-        </div>
+        <SprintHealthBadge health={health} showDetail />
       </div>
 
-      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
-        <div>
-          <dt className="text-zinc-600">Items done</dt>
-          <dd className="font-semibold text-zinc-900">
-            {sprint.items.done} / {sprint.items.total}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-zinc-600">In progress</dt>
-          <dd className="font-semibold text-zinc-900">{sprint.items.inProgress}</dd>
-        </div>
-        <div>
-          <dt className="text-zinc-600">Committed</dt>
-          <dd className="font-semibold text-zinc-900">
-            {sprint.committedPoints === null ? '—' : pts(sprint.committedPoints)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-zinc-600">Added after start</dt>
-          <dd className={`font-semibold ${sprint.addedPoints > 0 ? 'text-amber-800' : 'text-zinc-900'}`}>
-            {pts(sprint.addedPoints)}
-          </dd>
-        </div>
+      <dl className="mt-3 grid grid-cols-2 gap-2 xl:grid-cols-4">
+        <StatTile
+          label="Items done"
+          value={sprint.items.done}
+          unit={`of ${sprint.items.total}`}
+          icon="check"
+          tone="brand"
+          share={sprint.items.total > 0 ? sprint.items.done / sprint.items.total : 0}
+          hint="Items moved to Done. Open the board"
+          href={`/projects/${sprint.projectCode}/board?sprint=${sprint.sprintId}`}
+        />
+        <StatTile
+          label="In progress"
+          value={sprint.items.inProgress}
+          unit="items"
+          icon="play"
+          tone="sky"
+          share={sprint.items.total > 0 ? sprint.items.inProgress / sprint.items.total : 0}
+          hint="Items being worked on now"
+        />
+        <StatTile
+          label="Committed"
+          value={sprint.committedPoints ?? '—'}
+          unit={sprint.committedPoints === null ? undefined : 'pts'}
+          icon="flag"
+          hint="Points committed when the sprint started"
+        />
+        <StatTile
+          label="Added after start"
+          value={sprint.addedPoints}
+          unit="pts"
+          icon="plus"
+          tone={sprint.addedPoints > 0 ? 'amber' : 'neutral'}
+          hint={sprint.addedPoints > 0 ? 'Scope grew' : 'No scope change'}
+        />
       </dl>
 
+      <CompletionBar
+        panel={{
+          name: sprint.sprintName,
+          completedPoints: sprint.completedPoints,
+          remainingPoints: sprint.remainingPoints,
+        }}
+      />
+
       {sprint.burndown && sprint.burndown.length > 1 && (
-        <div className="mt-4">
-          <BurndownChart
-            data={sprint.burndown.map(({ label, remaining, ideal }) => ({ label, remaining, ideal }))}
-            summary={`Burndown for ${sprint.sprintName}: ${pts(sprint.remainingPoints)} remaining.`}
-          />
-        </div>
+        <>
+          <div className="mt-5 rounded-xl border border-zinc-200 bg-white p-4">
+            <h4 className="text-sm font-semibold text-zinc-900">Burndown</h4>
+            <p className="mt-0.5 text-xs text-zinc-600">Points left each day against the ideal line to zero.</p>
+            <div className="mt-3">
+              <BurndownChart
+                data={sprint.burndown.map(({ label, remaining, ideal }) => ({ label, remaining, ideal }))}
+                summary={`Burndown for ${sprint.sprintName}: ${pts(sprint.remainingPoints)} remaining.`}
+              />
+            </div>
+          </div>
+          <BurndownTable panel={{ name: sprint.sprintName, burndown: sprint.burndown }} />
+        </>
       )}
     </article>
   );
@@ -112,8 +133,8 @@ export async function ScrumMasterPanels() {
     return (
       <Panel id="sprint-health" title="Sprint health" className="lg:col-span-2">
         <p className="px-5 pb-5 text-sm text-zinc-700">
-          You aren’t Scrum Master of any project yet. A Manager adds you in a project’s Settings tab; its sprints,
-          team load and items ready to close then show here.
+          You aren’t Scrum Master of any project yet. A Manager adds you in a project’s Settings tab; its sprints, team
+          load and items ready to close then show here.
         </p>
       </Panel>
     );
@@ -167,8 +188,6 @@ export async function ScrumMasterPanels() {
                 {(() => {
                   const max = Math.max(...data.teamLoad.map((row) => row.openPoints + row.donePoints), 1);
                   return data.teamLoad.map((row) => {
-                    const done = (row.donePoints / max) * 100;
-                    const open = (row.openPoints / max) * 100;
                     return (
                       <tr
                         key={`${row.person?.id ?? 'none'}:${row.projectCode}:${row.sprintName}`}
@@ -197,13 +216,15 @@ export async function ScrumMasterPanels() {
                         <td className="px-2 py-2.5 text-right tabular-nums text-zinc-800">{row.inProgress}</td>
                         <td className="px-5 py-2.5">
                           <div className="flex items-center gap-2">
-                            <div
-                              className="flex h-2 flex-1 overflow-hidden rounded-full bg-zinc-100"
-                              aria-hidden="true"
-                            >
-                              <div className="h-full bg-brand-600" style={{ width: `${done}%` }} />
-                              <div className="h-full bg-teal-500" style={{ width: `${open}%` }} />
-                            </div>
+                            <SegmentedBar
+                              className="flex-1"
+                              total={max}
+                              label={`${row.person?.name ?? 'Unassigned'}: ${row.donePoints} points done, ${row.openPoints} open`}
+                              segments={[
+                                { label: 'Done', value: row.donePoints, tone: 'done' },
+                                { label: 'Open', value: row.openPoints, tone: 'progress' },
+                              ]}
+                            />
                             <span className="w-16 shrink-0 text-right text-xs tabular-nums text-zinc-800">
                               {row.donePoints} / {row.openPoints}
                             </span>
@@ -217,14 +238,16 @@ export async function ScrumMasterPanels() {
             </table>
           )}
           {data.teamLoad.length > 0 && (
-            <p className="flex gap-4 border-t border-zinc-200 px-5 py-2 text-xs text-zinc-600">
-              <span className="flex items-center gap-1.5">
-                <span aria-hidden="true" className="h-2 w-2 rounded-sm bg-brand-600" /> Done
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span aria-hidden="true" className="h-2 w-2 rounded-sm bg-teal-500" /> Open
-              </span>
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 px-5 py-2">
+              <BarLegend
+                showValues={false}
+                segments={[
+                  { label: 'Done points', value: 0, tone: 'done' },
+                  { label: 'Open points', value: 0, tone: 'progress' },
+                ]}
+              />
+              <span className="text-xs text-zinc-600">Bars are scaled to the busiest person.</span>
+            </div>
           )}
         </Panel>
       </div>

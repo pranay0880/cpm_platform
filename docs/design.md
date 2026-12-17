@@ -427,6 +427,7 @@ Concurrent votes are safe: each change checks `version` and retries. Pages check
 
 - **Board:** a chip shows the sprint's time left: grey, amber in the last 3 days, red when overdue.
 - **Reports tab:** shows the **current** sprint (active, else the next planned one) next to the **previous completed** sprint, each with its burndown. A switcher picks any sprint. Velocity includes the active sprint as a "(so far)" bar, which isn't counted in the average.
+- **Sprint dashboard layout (2026-12-17):** the sprint in focus has a header (name, Active/Planned/Completed, dates, "Day X of Y", goal) and a **health badge**: *On track* when remaining points are within 5% of the ideal line, *At risk* within 20%, *Behind* beyond that or past its end date with work left; closed sprints show *Completed* or *Unfinished*. Below it: four KPI cards (At start, Completed, Remaining, Added after start; Added turns amber when scope grew), a % done bar, the burndown (smooth actual line with a light fill, dashed ideal line, a "Today" marker and hover tooltip), and a collapsible day-by-day table with the gap to ideal. The previous sprint is a compact card linking to its own report. The same health badge is on the Scrum Master dashboard's sprint card; profile and Manager KPI tiles share the same card style. The rule lives in `src/lib/sprints/health.ts`.
 
 ### 7.8 Microsoft Teams channel posts (as built)
 
@@ -438,6 +439,14 @@ Each project can post its updates to one Teams channel, through a **Teams Workfl
 - **Safety:** only Microsoft webhook hosts are accepted (`*.api.powerplatform.com`, `*.logic.azure.com`, `*.webhook.office.com`), so the server can't be pointed at other addresses. The URL is a secret (anyone with it can post), so it's encrypted at rest and never shown again.
 - **Reliability:** posts run after the response (`after()` from `next/server`) with a 10-second timeout, and failures never affect the change. They are best-effort: not retried. The last result (delivered, or the error such as "workflow deleted") shows on the Settings tab.
 - **Limits:** the workflow runs as the person who created it in Teams; if they leave, it stops and must be recreated. Microsoft throttles very busy workflows. Everyone in the channel sees what is posted (ticket titles, comment excerpts), so keep comment posts off if the channel includes people outside the project.
+
+### 7.10 Credit points (as built)
+
+People earn credit points for finishing work well; see docs/implementation.md §8.13 for the mechanics. Decided 2026-12-17:
+- **Values:** suggested defaults, editable by Managers on `/credits`.
+- **Team and project credits** go to the project's Scrum Masters (or the Manager when there are none), not to everyone in the sprint. Ticket credits go to the assignee.
+- **Visibility:** everyone sees their points on their profile and a leaderboard (this month, last month, all time; by project).
+- **Missing data was added:** a Blocked flag with an SLA, "goal achieved" and "retrospective done" ticks when completing a sprint, a project deadline and "Complete project", and "Mark released" for releases (milestones). "Within budget" waits until budgets exist.
 
 ### 7.9 Email notifications (as built)
 

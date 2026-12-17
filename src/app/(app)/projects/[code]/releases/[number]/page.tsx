@@ -1,9 +1,13 @@
+import { BarLegend, SegmentedBar, type BarSegment } from '@/components/reports/bars';
 import { Suspense } from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { requireUser } from '@/lib/auth/dal';
-import { canCreateWorkItem } from '@/lib/auth/permissions';
+import { canCreateWorkItem, canManageReleases } from '@/lib/auth/permissions';
+import { getProjectRoles } from '@/lib/services/project-roles';
+import { ConfirmAction } from '@/components/ui/confirm-action';
+import { markReleased } from './actions';
 import { CreateMenu } from '@/components/create/create-menu';
 import { getReleaseDetail, RELEASE_VIEWS, type ReleaseView } from '@/lib/services/releases';
 import { formatDate } from '@/lib/format';
@@ -45,10 +49,14 @@ async function ReleaseContent({ params, view }: { params: Props['params']; view:
     notFound();
   }
   const activeView = await view;
-  const data = await getReleaseDetail(projectCode, releaseNumber, activeView);
+  const [data, roles] = await Promise.all([
+    getReleaseDetail(projectCode, releaseNumber, activeView),
+    getProjectRoles(projectCode),
+  ]);
   if (!data) {
     notFound();
   }
+  const canRelease = canManageReleases(user, roles);
   const { release, progress, rows } = data;
   const total = progress.done + progress.inProgress + progress.todo;
   const counts: Record<ReleaseView, number> = {
@@ -57,7 +65,12 @@ async function ReleaseContent({ params, view }: { params: Props['params']; view:
     in_progress: progress.inProgress,
     todo: progress.todo,
   };
-  const percent = (value: number) => `${total === 0 ? 0 : (value / total) * 100}%`;
+  const percentDone = total === 0 ? 0 : Math.round((progress.done / total) * 100);
+  const releaseSegments: BarSegment[] = [
+    { label: 'Done', value: progress.done, tone: 'done' },
+    { label: 'In progress', value: progress.inProgress, tone: 'progress' },
+    { label: 'To do', value: progress.todo, tone: 'todo' },
+  ];
   const released = release.state === 'released';
   const basePath = `/projects/${projectCode}/releases/${releaseNumber}`;
 
@@ -96,14 +109,41 @@ async function ReleaseContent({ params, view }: { params: Props['params']; view:
         </div>
       </dl>
       {release.description && <p className="mt-2 text-sm text-zinc-800">{release.description}</p>}
+      {!released && canRelease && (
+        <div className="mt-4">
+          <ConfirmAction
+            label="Mark released"
+            confirmLabel="Yes, mark released"
+            confirmText={`Records ${release.label} as delivered today${
+              release.targetDate ? ` (target ${formatDate(release.targetDate)})` : ''
+            }. Milestones released by their target date count towards the project’s credit points. It can’t be undone.`}
+            action={markReleased.bind(null, projectCode, releaseNumber)}
+          />
+        </div>
+      )}
 
-      <div
-        role="img"
-        aria-label={`${progress.done} done, ${progress.inProgress} in progress, ${progress.todo} to do`}
-        className="mt-5 flex h-3 w-full max-w-3xl overflow-hidden rounded-full bg-zinc-300"
-      >
-        <span className="bg-green-700" style={{ width: percent(progress.done) }} />
-        <span className="bg-blue-600" style={{ width: percent(progress.inProgress) }} />
+      <div className="mt-5 max-w-3xl rounded-xl border border-zinc-200 bg-white p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold text-zinc-900">Progress</h2>
+          <p className="text-sm text-zinc-700">
+            <span className="text-lg font-semibold text-zinc-900">{percentDone}%</span> done
+            {total > 0 && (
+              <span className="text-zinc-600">
+                {' '}
+                · {progress.done} of {total} items
+              </span>
+            )}
+          </p>
+        </div>
+        <SegmentedBar
+          size="lg"
+          className="mt-2"
+          label={`${progress.done} done, ${progress.inProgress} in progress, ${progress.todo} to do`}
+          segments={releaseSegments}
+        />
+        <div className="mt-2">
+          <BarLegend segments={releaseSegments} />
+        </div>
       </div>
 
       <nav aria-label="Filter work items" className="mt-5 border-b border-zinc-200">

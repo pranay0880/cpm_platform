@@ -42,6 +42,8 @@ export interface BoardCard {
   done: boolean;
   /** In an approval status without an approval yet: it can't be dragged until approved or rejected. */
   awaitingApproval: boolean;
+  /** The blocker's reason, while something blocks the work. */
+  blockedReason: string | null;
 }
 
 export interface BoardLane {
@@ -204,6 +206,7 @@ export async function getBoard(projectCode: string, filters: BoardFilters, userI
       assigneeAvatar: lane.key === UNASSIGNED ? null : (avatarById.get(lane.key) ?? null),
       done: doneStatuses.has(task.statusId),
       awaitingApproval: isAwaitingApproval(task, project.statuses),
+      blockedReason: task.blocked?.reason ?? null,
     });
   }
 

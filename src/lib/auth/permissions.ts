@@ -145,3 +145,13 @@ export function canDecideApproval(
 
 /** Message shown when the approver is the person who asked for the approval. */
 export const OWN_APPROVAL_MESSAGE = 'You sent this for approval, so someone else has to approve or reject it.';
+
+/** Change how many credit points each rule gives, and the blocker SLA: Managers only. */
+export function canEditCreditRules(user: SessionUser): boolean {
+  return user.role === 'manager';
+}
+
+/** Remove someone's leave: the person on leave, whoever added it, or a Manager. (Anyone can add leave.) */
+export function canRemoveLeave(user: SessionUser, leave: { personId: string; createdById: string }): boolean {
+  return user.role === 'manager' || user.id === leave.personId || user.id === leave.createdById;
+}

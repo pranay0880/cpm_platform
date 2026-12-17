@@ -1,6 +1,8 @@
 import type { ObjectId } from 'mongodb';
 import type { ProjectTemplate, StatusCategory, TaskPriority, TaskType } from '@/lib/tasks/constants';
+import type { CreditRuleId } from '@/lib/credits/rules';
 import type { TeamsEventKey } from '@/lib/teams/events';
+import type { LeaveType } from '@/lib/leave/rules';
 
 /** AuthX EmpId (e.g. "AA123"). People live in AuthX (src/lib/authx/directory.ts), not in this database. */
 export type PersonId = string;
@@ -51,6 +53,10 @@ export interface ProjectDoc {
   /** Incremented atomically to number new tasks. */
   taskCounter: number;
   status: 'active' | 'archived' | 'closure_requested' | 'closed';
+  /** Planned delivery date (midnight UTC of the day), set in project settings. Older projects have none. */
+  deadline?: Date | null;
+  /** Set by "Complete project". */
+  completedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -85,10 +91,19 @@ export interface TaskDoc {
   watcherIds?: PersonId[];
   /** The latest approval step (docs/design.md §4.2). Missing on tickets that never entered an approval status. */
   approval?: TaskApproval;
+  /** Set while something blocks the work; cleared when the blocker is resolved. */
+  blocked?: TaskBlocker | null;
   labels: string[];
   order: number;
   createdAt: Date;
   updatedAt: Date;
+}
+
+/** Why a ticket can't move on, and since when. Resolving it within the SLA earns credits (lib/credits/rules.ts). */
+export interface TaskBlocker {
+  reason: string;
+  by: PersonId;
+  since: Date;
 }
 
 /**
@@ -139,7 +154,12 @@ export interface ActivityDoc {
     | 'task.attachment_removed'
     | 'task.approved'
     | 'task.rejected'
-    | 'project.workflow_changed';
+    | 'project.workflow_changed'
+    | 'task.blocked'
+    | 'task.unblocked'
+    | 'release.released'
+    | 'project.deadline_changed'
+    | 'project.completed';
   entityType: 'task' | 'project' | 'release' | 'sprint';
   entityId: ObjectId;
   projectId: ObjectId;
@@ -160,6 +180,8 @@ export interface ReleaseDoc {
   /** Planned release date. */
   targetDate: Date | null;
   state: 'planned' | 'active' | 'released';
+  /** Set by "Mark released". */
+  releasedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -184,6 +206,9 @@ export interface SprintDoc {
   completedAt?: Date;
   /** Story points done when the sprint was completed (velocity's "completed"). */
   completedPoints?: number;
+  /** Ticked in the Complete sprint dialog. */
+  goalAchieved?: boolean;
+  retroDone?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -204,7 +229,8 @@ export type NotificationType =
   | 'overdue'
   | 'sprint_ending'
   | 'sprint_overdue'
-  | 'poker_started';
+  | 'poker_started'
+  | 'due_during_leave';
 
 /** One in-app notification for one person. Text is built when shown, from these fields. */
 export interface NotificationDoc {
@@ -282,4 +308,46 @@ export interface TeamsChannelDoc {
   updatedAt: Date;
   /** Result of the most recent post, shown on the settings page. */
   lastPost?: { at: Date; ok: boolean; message: string | null };
+}
+
+/**
+ * One credit award (lib/credits/rules.ts). `sourceKey` is unique, so the same event never pays twice;
+ * credits for closing a ticket are deleted again if it is reopened.
+ */
+export interface CreditDoc {
+  _id: ObjectId;
+  personId: PersonId;
+  ruleId: CreditRuleId;
+  points: number;
+  projectId: ObjectId;
+  taskId?: ObjectId;
+  sprintId?: ObjectId;
+  /** e.g. "close:<taskId>:story_point" or "sprint:<sprintId>:zero_spillover:<personId>". */
+  sourceKey: string;
+  /** What it was for, e.g. "P1-0004" or "R1 Sprint 2". */
+  subject: string;
+  href: string | null;
+  at: Date;
+}
+
+/** App-wide settings, one document per area (`_id`). */
+export interface CreditSettingsDoc {
+  _id: 'credits';
+  values: Partial<Record<CreditRuleId, number>>;
+  blockerSlaHours: number;
+  updatedBy: PersonId;
+  updatedAt: Date;
+}
+
+/** Someone's leave, entered in Project Hub (informational; anyone can add or remove it). Days are midnight UTC. */
+export interface LeaveDoc {
+  _id: ObjectId;
+  personId: PersonId;
+  /** First and last day of leave, inclusive. */
+  startDate: Date;
+  endDate: Date;
+  type: LeaveType;
+  note?: string;
+  createdBy: PersonId;
+  createdAt: Date;
 }

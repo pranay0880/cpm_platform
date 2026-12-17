@@ -1,11 +1,16 @@
 'use client';
 
-import { useActionState, useEffect, useId, useRef, type ReactNode } from 'react';
+import { startTransition, useActionState, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { AVATAR_PRESETS, CATEGORY_LABELS, type AvatarCategory } from '@/lib/avatars/presets';
 
 const CATEGORIES: AvatarCategory[] = ['boys', 'girls', 'animals', 'flowers'];
 import type { AvatarState } from '@/app/(app)/people/[id]/avatar-actions';
 import { PresetFace } from './avatar';
+import { AvatarCropper } from './avatar-cropper';
+
+/** Largest photo we open for cropping; the cropped result is small (512 × 512) and must fit the 1 MB upload limit. */
+const MAX_SOURCE_BYTES = 15 * 1024 * 1024;
+const SOURCE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
 type PresetAction = (presetId: string, prev: AvatarState | undefined) => Promise<AvatarState>;
 
@@ -46,13 +51,25 @@ export function AvatarPicker({
   }, [presetState, uploadState, removeState]);
   const error = presetState?.error ?? uploadState?.error ?? removeState?.error;
   const pending = presetPending || uploadPending || removePending;
-  const uploadForm = useRef<HTMLFormElement>(null);
+  // A chosen photo opens the crop step; only the cropped square is uploaded. Opening the dialog starts over.
+  const [chosen, setChosen] = useState<File | null>(null);
+  const [chooseError, setChooseError] = useState<string | null>(null);
+
+  const uploadCropped = (cropped: File) => {
+    const formData = new FormData();
+    formData.set('photo', cropped);
+    startTransition(() => uploadAction(formData));
+  };
 
   return (
     <>
       <button
         type="button"
-        onClick={() => dialog.current?.showModal()}
+        onClick={() => {
+          setChosen(null);
+          setChooseError(null);
+          dialog.current?.showModal();
+        }}
         className="group relative rounded-full focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-700"
         aria-label="Change your avatar"
       >
@@ -74,30 +91,54 @@ export function AvatarPicker({
         </div>
 
         <div className="space-y-5 px-5 py-4">
-          <form ref={uploadForm} action={uploadAction}>
-            <label htmlFor={uploadId} className="block text-sm font-medium text-zinc-800">
-              Upload a photo
-            </label>
-            <input
-              id={uploadId}
-              type="file"
-              name="photo"
-              accept=".png,.jpg,.jpeg,.webp"
-              disabled={pending}
-              aria-describedby={`${uploadId}-hint`}
-              onChange={(event) => {
-                if (event.currentTarget.files?.length) {
-                  uploadForm.current?.requestSubmit();
-                }
-              }}
-              className="mt-1 block text-sm text-zinc-800 file:mr-3 file:rounded-md file:border file:border-zinc-300 file:bg-white file:px-3 file:py-1 file:text-sm file:font-medium hover:file:bg-zinc-100"
+          {chosen ? (
+            <AvatarCropper
+              key={`${chosen.name}:${chosen.size}:${chosen.lastModified}`}
+              file={chosen}
+              busy={uploadPending}
+              onCrop={uploadCropped}
+              onCancel={() => setChosen(null)}
             />
-            <p id={`${uploadId}-hint`} className="mt-1 text-xs text-zinc-600">
-              PNG, JPG or WebP, up to 1 MB. A square photo looks best.
-            </p>
-          </form>
+          ) : (
+            <div>
+              <label htmlFor={uploadId} className="block text-sm font-medium text-zinc-800">
+                Upload a photo
+              </label>
+              <input
+                id={uploadId}
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp"
+                disabled={pending}
+                aria-describedby={`${uploadId}-hint`}
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (!file) {
+                    return;
+                  }
+                  if (!SOURCE_TYPES.includes(file.type)) {
+                    setChooseError('Use a PNG, JPG or WebP image.');
+                  } else if (file.size > MAX_SOURCE_BYTES) {
+                    setChooseError('Use a photo of up to 15 MB.');
+                  } else {
+                    setChooseError(null);
+                    setChosen(file);
+                  }
+                }}
+                className="mt-1 block text-sm text-zinc-800 file:mr-3 file:rounded-md file:border file:border-zinc-300 file:bg-white file:px-3 file:py-1 file:text-sm file:font-medium hover:file:bg-zinc-100"
+              />
+              <p id={`${uploadId}-hint`} className="mt-1 text-xs text-zinc-600">
+                PNG, JPG or WebP. Next you can move and zoom it to choose what shows in the circle.
+              </p>
+              {chooseError && (
+                <p role="alert" className="mt-1 text-sm text-red-800">
+                  {chooseError}
+                </p>
+              )}
+            </div>
+          )}
 
-          <form action={presetAction} className="space-y-4 border-t border-zinc-200 pt-4">
+          <form action={presetAction} className={`space-y-4 border-t border-zinc-200 pt-4 ${chosen ? 'hidden' : ''}`}>
             <p className="text-sm font-medium text-zinc-800">Or pick an avatar</p>
             {CATEGORIES.map((category) => (
               <fieldset key={category}>

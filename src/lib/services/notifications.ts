@@ -169,6 +169,8 @@ function noteFor(doc: NotificationDoc): string | null {
       return `Sprint ${detail} overdue · complete it from the Backlog`;
     case 'poker_started':
       return detail ? `Planning poker · ${detail} · join to vote` : 'Planning poker · join to vote';
+    case 'due_during_leave':
+      return detail ? `Due during leave · ${detail}` : 'Due while its assignee is on leave';
     default:
       // Mentions and comments: the badge and the quoted comment say what happened.
       return null;

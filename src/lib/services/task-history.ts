@@ -130,6 +130,10 @@ export async function getTaskHistory(taskId: string, statuses: ProjectStatus[]):
         return { summary: `approved it in ${statusName(entry.before?.statusId)}` };
       case 'task.rejected':
         return { summary: `rejected it in ${statusName(entry.before?.statusId)}` };
+      case 'task.blocked':
+        return { summary: `marked it as blocked: ${String(entry.after?.reason ?? '')}`.trim() };
+      case 'task.unblocked':
+        return { summary: 'resolved the blocker' };
       case 'task.subtask_added':
         return { summary: `added sub-task ${String(entry.after?.taskCode ?? '')}`.trim() };
       case 'task.updated': {

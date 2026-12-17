@@ -18,6 +18,7 @@ import { emailConfigured } from '@/lib/email/mailer';
 import { PRIORITY_LABELS } from '@/lib/tasks/constants';
 import { PriorityIcon, TaskTypeIcon } from '@/components/tasks/task-icons';
 import { StatusLozenge } from '@/components/tasks/status-lozenge';
+import { getPersonCredits } from '@/lib/services/credits';
 
 type Props = PageProps<'/people/[id]'>;
 
@@ -91,7 +92,10 @@ async function ProfileView({ id, activityLimit }: { id: Promise<string>; activit
     notFound();
   }
   const isSelf = viewer.id === profile.id;
-  const emailOn = isSelf ? await emailNotificationsOn(profile.id) : false;
+  const [emailOn, credits] = await Promise.all([
+    isSelf ? emailNotificationsOn(profile.id) : false,
+    getPersonCredits(profile.id, 0),
+  ]);
   const activity = profile.activity;
 
   return (
@@ -124,6 +128,13 @@ async function ProfileView({ id, activityLimit }: { id: Promise<string>; activit
             </a>
           </p>
           {isSelf && <EmailToggle on={emailOn} configured={emailConfigured()} save={setMyEmailNotifications} />}
+          <p className="mt-1 text-sm">
+            <Link href="/credits" className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-900 hover:bg-amber-100">
+              <span aria-hidden="true">★</span>
+              {credits.total} credit points
+              <span className="font-normal text-amber-800">· {credits.thisMonth} this month</span>
+            </Link>
+          </p>
           {(profile.team || profile.managerName) && (
             <p className="mt-1 text-xs text-zinc-600">
               {profile.team}

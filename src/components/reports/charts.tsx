@@ -1,16 +1,89 @@
 'use client';
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 
 /** Series colours, validated together (dataviz validate_palette: lightness, chroma, CVD all pass). */
 const BRAND = '#5b4ce0';
 const TEAL = '#14b8a6';
-/** The ideal line is a reference, not a series: neutral gray. */
-const REFERENCE = '#a1a1aa';
+/** Reference lines (ideal, average) are not series: secondary ink, dashed 1.5px. */
+const REFERENCE = '#71717a';
 const GRID = '#e4e4e7';
+const BASELINE = '#d4d4d8';
 const AXIS_TEXT = '#71717a';
-const HEIGHT = 260;
-const MARGIN = { top: 20, right: 40, bottom: 30, left: 36 };
+const INK = '#18181b';
+const HEIGHT = 280;
+const MARGIN = { top: 24, right: 56, bottom: 34, left: 40 };
+const DASH = '6 4';
+
+/** A gradient id that is safe inside url(#…) (React ids contain colons). */
+function useGradientId(prefix: string) {
+  return `${prefix}-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+}
+
+/** Straight segments from point to point: each day's value is exactly where the line turns. */
+function linePath(points: { x: number; y: number }[]): string {
+  return points.map((point, i) => `${i === 0 ? 'M' : 'L'}${point.x},${point.y}`).join(' ');
+}
+
+/** Vertical wash under a line: the series hue fading to nothing at the baseline. */
+function AreaGradient({ id, color }: { id: string; color: string }) {
+  return (
+    <defs>
+      <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor={color} stopOpacity="0.18" />
+        <stop offset="100%" stopColor={color} stopOpacity="0" />
+      </linearGradient>
+    </defs>
+  );
+}
+
+/** Hairline grid with y tick values, and the baseline. */
+function GridAndAxis({ ticks, y, width }: { ticks: number[]; y: (value: number) => number; width: number }) {
+  return (
+    <>
+      {ticks.map((tick) => (
+        <g key={tick}>
+          <line
+            x1={MARGIN.left}
+            x2={width - MARGIN.right}
+            y1={y(tick)}
+            y2={y(tick)}
+            stroke={tick === 0 ? BASELINE : GRID}
+          />
+          <text x={MARGIN.left - 10} y={y(tick)} dy="0.32em" textAnchor="end" fontSize="11" fill={AXIS_TEXT}>
+            {tick}
+          </text>
+        </g>
+      ))}
+    </>
+  );
+}
+
+/** Day labels along the bottom, thinned so they never collide; the first and last always show. */
+function XLabels({ labels, x, plotWidth, highlight }: { labels: string[]; x: (index: number) => number; plotWidth: number; highlight?: number | null }) {
+  const every = Math.max(1, Math.ceil(labels.length / Math.max(1, plotWidth / 64)));
+  const last = labels.length - 1;
+  return (
+    <>
+      {labels.map((label, index) => {
+        const show = index === 0 || index === last || (index % every === 0 && last - index >= every / 2);
+        return show ? (
+          <text
+            key={label + index}
+            x={x(index)}
+            y={HEIGHT - 10}
+            textAnchor={index === 0 ? 'start' : index === last ? 'end' : 'middle'}
+            fontSize="11"
+            fontWeight={highlight === index ? 600 : 400}
+            fill={highlight === index ? INK : AXIS_TEXT}
+          >
+            {label}
+          </text>
+        ) : null;
+      })}
+    </>
+  );
+}
 
 /** Width of the element, kept current with a ResizeObserver. */
 function useWidth<T extends HTMLElement>() {
@@ -41,13 +114,17 @@ function yTicks(max: number): number[] {
   return ticks;
 }
 
-function Legend({ items }: { items: { label: string; color: string; shape: 'line' | 'rect' }[] }) {
+function Legend({ items }: { items: { label: string; color: string; shape: 'line' | 'dash' | 'rect' }[] }) {
   return (
     <ul className="flex flex-wrap gap-4 text-xs text-zinc-700">
       {items.map((item) => (
         <li key={item.label} className="flex items-center gap-1.5">
           {item.shape === 'line' ? (
             <span aria-hidden="true" className="h-0.5 w-4 rounded-full" style={{ background: item.color }} />
+          ) : item.shape === 'dash' ? (
+            <svg aria-hidden="true" width="16" height="2" className="overflow-visible">
+              <line x1="0" x2="16" y1="1" y2="1" stroke={item.color} strokeWidth="1.5" strokeDasharray="4 3" />
+            </svg>
           ) : (
             <span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ background: item.color }} />
           )}
@@ -59,7 +136,7 @@ function Legend({ items }: { items: { label: string; color: string; shape: 'line
 }
 
 function Tooltip({ x, width, children }: { x: number; width: number; children: ReactNode }) {
-  const TOOLTIP_WIDTH = 150;
+  const TOOLTIP_WIDTH = 176;
   const left = Math.min(Math.max(x - TOOLTIP_WIDTH / 2, 0), Math.max(0, width - TOOLTIP_WIDTH));
   return (
     <div
@@ -71,10 +148,16 @@ function Tooltip({ x, width, children }: { x: number; width: number; children: R
   );
 }
 
-function TooltipRow({ color, value, label }: { color: string; value: string; label: string }) {
+function TooltipRow({ color, value, label, dashed }: { color: string; value: string; label: string; dashed?: boolean }) {
   return (
     <div className="flex items-center gap-2">
-      <span aria-hidden="true" className="h-0.5 w-3 rounded-full" style={{ background: color }} />
+      {dashed ? (
+        <svg aria-hidden="true" width="12" height="2" className="overflow-visible">
+          <line x1="0" x2="12" y1="1" y2="1" stroke={color} strokeWidth="1.5" strokeDasharray="3 2" />
+        </svg>
+      ) : (
+        <span aria-hidden="true" className="h-0.5 w-3 rounded-full" style={{ background: color }} />
+      )}
       <span className="font-semibold text-zinc-900">{value}</span>
       <span className="text-zinc-600">{label}</span>
     </div>
@@ -100,10 +183,14 @@ export interface BurndownDatum {
 
 const pts = (value: number) => `${value} ${value === 1 ? 'pt' : 'pts'}`;
 
-/** Remaining story points per day against the ideal straight line. */
+/**
+ * Remaining story points per day (straight line over a soft wash) against the ideal straight line (dashed reference).
+ * In a sprint still running, "Today" marks the latest day; the line ends there with what is left.
+ */
 export function BurndownChart({ data, summary }: { data: BurndownDatum[]; summary: string }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
+  const gradient = useGradientId('burndown');
   const plotWidth = Math.max(0, width - MARGIN.left - MARGIN.right);
   const plotHeight = HEIGHT - MARGIN.top - MARGIN.bottom;
   const max = Math.max(...data.map((point) => Math.max(point.ideal, point.remaining ?? 0)), 1);
@@ -114,12 +201,12 @@ export function BurndownChart({ data, summary }: { data: BurndownDatum[]; summar
 
   const actual = data.flatMap((point, index) => (point.remaining === null ? [] : [{ index, value: point.remaining }]));
   const last = actual[actual.length - 1];
-  const linePath = actual.map((point, i) => `${i === 0 ? 'M' : 'L'}${x(point.index)},${y(point.value)}`).join(' ');
+  const remainingPath = linePath(actual.map((point) => ({ x: x(point.index), y: y(point.value) })));
   const areaPath =
-    actual.length > 1 && last ? `${linePath} L${x(last.index)},${y(0)} L${x(actual[0]?.index ?? 0)},${y(0)} Z` : '';
+    actual.length > 1 && last ? `${remainingPath} L${x(last.index)},${y(0)} L${x(actual[0]?.index ?? 0)},${y(0)} Z` : '';
   const idealPath = data.map((point, index) => `${index === 0 ? 'M' : 'L'}${x(index)},${y(point.ideal)}`).join(' ');
-  // Thin the x labels so they never collide (about one per 56px).
-  const every = Math.max(1, Math.ceil(data.length / Math.max(1, plotWidth / 56)));
+  // A sprint still running: its line stops before the last day, at today.
+  const today = last && last.index < data.length - 1 ? last.index : null;
 
   const onMove = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -127,13 +214,14 @@ export function BurndownChart({ data, summary }: { data: BurndownDatum[]; summar
     setHover(Math.min(data.length - 1, Math.max(0, Math.round(ratio * (data.length - 1)))));
   };
   const hovered = hover === null ? undefined : data[hover];
+  const gap = hovered && hovered.remaining !== null ? Math.round((hovered.remaining - hovered.ideal) * 10) / 10 : null;
 
   return (
     <div>
       <Legend
         items={[
           { label: 'Remaining', color: BRAND, shape: 'line' },
-          { label: 'Ideal', color: REFERENCE, shape: 'line' },
+          { label: 'Ideal', color: REFERENCE, shape: 'dash' },
         ]}
       />
       <div
@@ -145,38 +233,34 @@ export function BurndownChart({ data, summary }: { data: BurndownDatum[]; summar
         onPointerLeave={() => setHover(null)}
         onKeyDown={(event) => keyStep(event, hover, data.length, setHover)}
         onBlur={() => setHover(null)}
-        className="relative mt-2 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+        className="relative mt-3 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
         style={{ height: HEIGHT }}
       >
         {width > 0 && (
           <svg width={width} height={HEIGHT} aria-hidden="true" className="block">
-            {ticks.map((tick) => (
-              <g key={tick}>
-                <line x1={MARGIN.left} x2={width - MARGIN.right} y1={y(tick)} y2={y(tick)} stroke={GRID} />
-                <text x={MARGIN.left - 8} y={y(tick)} dy="0.32em" textAnchor="end" fontSize="11" fill={AXIS_TEXT}>
-                  {tick}
+            <AreaGradient id={gradient} color={BRAND} />
+            <GridAndAxis ticks={ticks} y={y} width={width} />
+            <XLabels labels={data.map((point) => point.label)} x={x} plotWidth={plotWidth} highlight={today} />
+            {today !== null && (
+              <g>
+                <line x1={x(today)} x2={x(today)} y1={MARGIN.top - 6} y2={y(0)} stroke={BASELINE} />
+                <text x={x(today)} y={MARGIN.top - 10} textAnchor="middle" fontSize="11" fontWeight="600" fill={INK}>
+                  Today
                 </text>
               </g>
-            ))}
-            {data.map((point, index) =>
-              index % every === 0 || index === data.length - 1 ? (
-                <text
-                  key={point.label + index}
-                  x={x(index)}
-                  y={HEIGHT - 8}
-                  textAnchor="middle"
-                  fontSize="11"
-                  fill={AXIS_TEXT}
-                >
-                  {point.label}
-                </text>
-              ) : null,
             )}
-            <path d={idealPath} fill="none" stroke={REFERENCE} strokeWidth="1.5" strokeLinecap="round" />
-            {areaPath && <path d={areaPath} fill={BRAND} opacity="0.1" />}
-            {linePath && (
+            {areaPath && <path d={areaPath} fill={`url(#${gradient})`} />}
+            <path
+              d={idealPath}
+              fill="none"
+              stroke={REFERENCE}
+              strokeWidth="1.5"
+              strokeDasharray={DASH}
+              strokeLinecap="round"
+            />
+            {remainingPath && (
               <path
-                d={linePath}
+                d={remainingPath}
                 fill="none"
                 stroke={BRAND}
                 strokeWidth="2"
@@ -186,9 +270,16 @@ export function BurndownChart({ data, summary }: { data: BurndownDatum[]; summar
             )}
             {last && (
               <>
-                <circle cx={x(last.index)} cy={y(last.value)} r="4" fill={BRAND} stroke="#fff" strokeWidth="2" />
-                <text x={x(last.index) + 8} y={y(last.value) - 8} fontSize="12" fontWeight="600" fill="#18181b">
-                  {last.value}
+                <circle cx={x(last.index)} cy={y(last.value)} r="4.5" fill={BRAND} stroke="#fff" strokeWidth="2" />
+                <text
+                  x={x(last.index) + (last.index === data.length - 1 ? -8 : 8)}
+                  y={y(last.value) - 10}
+                  textAnchor={last.index === data.length - 1 ? 'end' : 'start'}
+                  fontSize="12"
+                  fontWeight="600"
+                  fill={INK}
+                >
+                  {pts(last.value)} left
                 </text>
               </>
             )}
@@ -197,7 +288,7 @@ export function BurndownChart({ data, summary }: { data: BurndownDatum[]; summar
                 <line x1={x(hover)} x2={x(hover)} y1={MARGIN.top} y2={y(0)} stroke="#a1a1aa" />
                 <circle cx={x(hover)} cy={y(hovered.ideal)} r="4" fill={REFERENCE} stroke="#fff" strokeWidth="2" />
                 {hovered.remaining !== null && (
-                  <circle cx={x(hover)} cy={y(hovered.remaining)} r="4" fill={BRAND} stroke="#fff" strokeWidth="2" />
+                  <circle cx={x(hover)} cy={y(hovered.remaining)} r="4.5" fill={BRAND} stroke="#fff" strokeWidth="2" />
                 )}
               </g>
             )}
@@ -205,13 +296,21 @@ export function BurndownChart({ data, summary }: { data: BurndownDatum[]; summar
         )}
         {hover !== null && hovered && (
           <Tooltip x={x(hover)} width={width}>
-            <div className="mb-1 font-medium text-zinc-600">{hovered.label}</div>
+            <div className="mb-1 font-medium text-zinc-600">
+              {hovered.label}
+              {hover === today ? ' · today' : ''}
+            </div>
             <TooltipRow
               color={BRAND}
               value={hovered.remaining === null ? '—' : pts(hovered.remaining)}
               label="Remaining"
             />
-            <TooltipRow color={REFERENCE} value={pts(hovered.ideal)} label="Ideal" />
+            <TooltipRow color={REFERENCE} value={pts(hovered.ideal)} label="Ideal" dashed />
+            {gap !== null && (
+              <div className="mt-1 border-t border-zinc-100 pt-1 text-zinc-600">
+                {gap > 0 ? `${pts(gap)} behind ideal` : gap < 0 ? `${pts(-gap)} ahead of ideal` : 'On the ideal line'}
+              </div>
+            )}
           </Tooltip>
         )}
       </div>
@@ -269,7 +368,7 @@ export function VelocityChart({
           { label: 'Completed', color: BRAND, shape: 'rect' },
           ...(average === null
             ? []
-            : [{ label: `Average completed (${average})`, color: REFERENCE, shape: 'line' as const }]),
+            : [{ label: `Average completed (${average})`, color: REFERENCE, shape: 'dash' as const }]),
         ]}
       />
       <div
@@ -285,14 +384,7 @@ export function VelocityChart({
       >
         {width > 0 && (
           <svg width={width} height={HEIGHT} aria-hidden="true" className="block">
-            {ticks.map((tick) => (
-              <g key={tick}>
-                <line x1={MARGIN.left} x2={width - MARGIN.right} y1={y(tick)} y2={y(tick)} stroke={GRID} />
-                <text x={MARGIN.left - 8} y={y(tick)} dy="0.32em" textAnchor="end" fontSize="11" fill={AXIS_TEXT}>
-                  {tick}
-                </text>
-              </g>
-            ))}
+            <GridAndAxis ticks={ticks} y={y} width={width} />
             {data.map((bar, index) => {
               const c = center(index);
               const lifted = hover === index;
@@ -320,7 +412,7 @@ export function VelocityChart({
                     textAnchor="middle"
                     fontSize="11"
                     fontWeight="600"
-                    fill="#18181b"
+                    fill={INK}
                   >
                     {bar.completed}
                   </text>
@@ -331,15 +423,20 @@ export function VelocityChart({
               );
             })}
             {average !== null && (
-              <line
-                x1={MARGIN.left}
-                x2={width - MARGIN.right}
-                y1={y(average)}
-                y2={y(average)}
-                stroke={REFERENCE}
-                strokeWidth="1.5"
-                pointerEvents="none"
-              />
+              <g pointerEvents="none">
+                <line
+                  x1={MARGIN.left}
+                  x2={width - MARGIN.right}
+                  y1={y(average)}
+                  y2={y(average)}
+                  stroke={REFERENCE}
+                  strokeWidth="1.5"
+                  strokeDasharray={DASH}
+                />
+                <text x={width - MARGIN.right + 6} y={y(average)} dy="0.32em" fontSize="11" fill={AXIS_TEXT}>
+                  Avg {average}
+                </text>
+              </g>
             )}
           </svg>
         )}
@@ -373,6 +470,7 @@ export interface ProgressDatum {
 export function ProgressLineChart({ data, summary }: { data: ProgressDatum[]; summary: string }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
+  const gradient = useGradientId('progress');
   const plotWidth = Math.max(0, width - MARGIN.left - MARGIN.right);
   const plotHeight = HEIGHT - MARGIN.top - MARGIN.bottom;
   const max = Math.max(...data.map((point) => Math.max(point.totalCompleted, point.totalStarted)), 1);
@@ -381,14 +479,12 @@ export function ProgressLineChart({ data, summary }: { data: ProgressDatum[]; su
   const x = (index: number) => MARGIN.left + (data.length > 1 ? (index / (data.length - 1)) * plotWidth : 0);
   const y = (value: number) => MARGIN.top + plotHeight - (value / top) * plotHeight;
   const path = (pick: (point: ProgressDatum) => number) =>
-    data.map((point, index) => `${index === 0 ? 'M' : 'L'}${x(index)},${y(pick(point))}`).join(' ');
+    linePath(data.map((point, index) => ({ x: x(index), y: y(pick(point)) })));
   const completedPath = path((point) => point.totalCompleted);
   const startedPath = path((point) => point.totalStarted);
   const areaPath = data.length > 1 ? `${completedPath} L${x(data.length - 1)},${y(0)} L${x(0)},${y(0)} Z` : '';
   const last = data[data.length - 1];
   const lastIndex = data.length - 1;
-  // Thin the x labels so they never collide (about one per 56px).
-  const every = Math.max(1, Math.ceil(data.length / Math.max(1, plotWidth / 56)));
 
   const onMove = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -420,29 +516,10 @@ export function ProgressLineChart({ data, summary }: { data: ProgressDatum[]; su
       >
         {width > 0 && (
           <svg width={width} height={HEIGHT} aria-hidden="true" className="block">
-            {ticks.map((tick) => (
-              <g key={tick}>
-                <line x1={MARGIN.left} x2={width - MARGIN.right} y1={y(tick)} y2={y(tick)} stroke={GRID} />
-                <text x={MARGIN.left - 8} y={y(tick)} dy="0.32em" textAnchor="end" fontSize="11" fill={AXIS_TEXT}>
-                  {tick}
-                </text>
-              </g>
-            ))}
-            {data.map((point, index) =>
-              index % every === 0 || index === lastIndex ? (
-                <text
-                  key={point.label + index}
-                  x={x(index)}
-                  y={HEIGHT - 8}
-                  textAnchor="middle"
-                  fontSize="11"
-                  fill={AXIS_TEXT}
-                >
-                  {point.label}
-                </text>
-              ) : null,
-            )}
-            {areaPath && <path d={areaPath} fill={BRAND} opacity="0.1" />}
+            <AreaGradient id={gradient} color={BRAND} />
+            <GridAndAxis ticks={ticks} y={y} width={width} />
+            <XLabels labels={data.map((point) => point.label)} x={x} plotWidth={plotWidth} />
+            {areaPath && <path d={areaPath} fill={`url(#${gradient})`} />}
             <path
               d={startedPath}
               fill="none"
@@ -470,8 +547,8 @@ export function ProgressLineChart({ data, summary }: { data: ProgressDatum[]; su
                   stroke="#fff"
                   strokeWidth="2"
                 />
-                <text x={x(lastIndex) + 8} y={y(last.totalCompleted) - 8} fontSize="12" fontWeight="600" fill="#18181b">
-                  {last.totalCompleted}
+                <text x={x(lastIndex) + 8} y={y(last.totalCompleted) - 8} fontSize="12" fontWeight="600" fill={INK}>
+                  {pts(last.totalCompleted)}
                 </text>
               </>
             )}

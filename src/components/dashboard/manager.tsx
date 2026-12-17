@@ -7,6 +7,7 @@ import type { SprintTimeLeft } from '@/lib/sprints/time-left';
 import { formatDate } from '@/lib/format';
 import { Panel } from '@/components/dashboard/panel';
 import { Avatar } from '@/components/people/avatar';
+import { ExpectedMarkerKey, ProgressMeter } from '@/components/reports/bars';
 import { ProgressLineChart } from '@/components/reports/charts';
 import { TaskTypeIcon } from '@/components/tasks/task-icons';
 import { items, pts, Stat } from '@/components/people/progress';
@@ -31,31 +32,6 @@ const RELEASE_STATUS: Record<ReleaseRow['status'], { label: string; className: s
 };
 const th = 'px-2 py-2 text-left text-xs font-semibold text-zinc-600';
 const empty = 'px-5 pb-5 text-sm text-zinc-700';
-
-/** A bar with the done share filled and a tick where the schedule says it should be. */
-function PaceBar({ done, expected, label }: { done: number; expected: number | null; label: string }) {
-  return (
-    <div className="relative h-2 w-full rounded-full bg-zinc-100">
-      <div
-        role="progressbar"
-        aria-label={label}
-        aria-valuenow={done}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        className="h-full rounded-full bg-brand-600"
-        style={{ width: `${done}%` }}
-      />
-      {expected !== null && (
-        <span
-          aria-hidden="true"
-          title={`Expected by now: ${expected}%`}
-          className="absolute -top-1 h-4 w-0.5 rounded bg-zinc-700"
-          style={{ left: `calc(${expected}% - 1px)` }}
-        />
-      )}
-    </div>
-  );
-}
 
 /** For modules the app doesn't have yet: says what is missing instead of showing invented figures. */
 function NotSetUp({ children }: { children: ReactNode }) {
@@ -177,15 +153,14 @@ export async function ManagerPanels() {
                       </td>
                       <td className="px-2 py-2.5">
                         {row.sprint ? (
-                          <div className="flex items-center gap-2">
-                            <PaceBar
-                              done={row.sprint.percentDone}
+                          <div className="min-w-36">
+                            <ProgressMeter
+                              size="sm"
+                              percent={row.sprint.percentDone}
                               expected={row.sprint.expectedPercent}
                               label={`${row.name} sprint done`}
+                              showStatus
                             />
-                            <span className="w-10 shrink-0 text-right text-xs tabular-nums text-zinc-800">
-                              {row.sprint.percentDone}%
-                            </span>
                           </div>
                         ) : (
                           <span className="text-zinc-500">—</span>
@@ -216,6 +191,9 @@ export async function ManagerPanels() {
                   ))}
                 </tbody>
               </table>
+              <div className="border-t border-zinc-200 px-5 py-2">
+                <ExpectedMarkerKey />
+              </div>
             </div>
           )}
         </Panel>
@@ -226,38 +204,42 @@ export async function ManagerPanels() {
         {data.releases.length === 0 ? (
           <p className={empty}>No upcoming releases.</p>
         ) : (
-          <ol className="divide-y divide-zinc-100 border-t border-zinc-200">
-            {data.releases.map((release) => (
-              <li key={`${release.projectCode}-${release.number}`} className="px-5 py-3 text-sm">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Link
-                    href={`/projects/${release.projectCode}/releases/${release.number}`}
-                    className="font-medium text-brand-800 hover:underline"
-                  >
-                    {release.projectCode} · R{release.number} {release.name}
-                  </Link>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${RELEASE_STATUS[release.status].className}`}
-                  >
-                    {RELEASE_STATUS[release.status].label}
-                  </span>
-                  <span className="ml-auto text-xs text-zinc-600">
-                    {release.targetDate ? formatDate(release.targetDate) : 'No release date'}
-                  </span>
-                </div>
-                <div className="mt-2 flex items-center gap-2">
-                  <PaceBar
-                    done={release.percentDone}
-                    expected={release.expectedPercent}
-                    label={`${release.name} done`}
-                  />
-                  <span className="w-28 shrink-0 text-right text-xs tabular-nums text-zinc-800">
-                    {release.percentDone}% of {items(release.items)}
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ol>
+          <>
+            <div className="px-5 pb-2">
+              <ExpectedMarkerKey />
+            </div>
+            <ol className="divide-y divide-zinc-100 border-t border-zinc-200">
+              {data.releases.map((release) => (
+                <li key={`${release.projectCode}-${release.number}`} className="px-5 py-3 text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      href={`/projects/${release.projectCode}/releases/${release.number}`}
+                      className="font-medium text-brand-800 hover:underline"
+                    >
+                      {release.projectCode} · R{release.number} {release.name}
+                    </Link>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${RELEASE_STATUS[release.status].className}`}
+                    >
+                      {RELEASE_STATUS[release.status].label}
+                    </span>
+                    <span className="ml-auto text-xs text-zinc-600">
+                      {release.targetDate ? formatDate(release.targetDate) : 'No release date'}
+                    </span>
+                  </div>
+                  <div className="mt-2">
+                    <ProgressMeter
+                      percent={release.percentDone}
+                      expected={release.expectedPercent}
+                      caption={`of ${items(release.items)}`}
+                      label={`${release.name} done`}
+                      showStatus
+                    />
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </>
         )}
       </Panel>
 
@@ -391,12 +373,15 @@ export async function ManagerPanels() {
               label="Completed"
               value={data.throughput.completedItems}
               note={pts(data.throughput.completedPoints)}
+              icon="check"
+              tone="brand"
             />
-            <Stat label="Started" value={data.throughput.startedItems} />
+            <Stat label="Started" value={data.throughput.startedItems} icon="play" tone="sky" />
             <Stat
               label="Per week"
               value={Math.round((data.throughput.completedPoints / 30) * 7 * 10) / 10}
               note="pts"
+              icon="trend"
             />
           </dl>
           <p className="mt-3 text-xs text-zinc-600">
@@ -421,8 +406,12 @@ export async function ManagerPanels() {
         {data.approvalStatuses === 0 ? (
           <NotSetUp>
             No project has a status marked <strong>requires approval</strong>, so nothing waits for sign-off yet. Mark
-            one in a project’s Settings → Workflow and approvals (for example In Review); tickets in it then appear
-            here and in <Link href="/approvals" className="text-brand-800 underline">Approvals</Link>.
+            one in a project’s Settings → Workflow and approvals (for example In Review); tickets in it then appear here
+            and in{' '}
+            <Link href="/approvals" className="text-brand-800 underline">
+              Approvals
+            </Link>
+            .
           </NotSetUp>
         ) : data.approvals.length === 0 ? (
           <p className={empty}>Nothing is waiting for approval.</p>
