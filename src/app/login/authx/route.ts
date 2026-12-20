@@ -15,7 +15,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (token) {
     const result = await startSessionFromAuthx(token);
     if (result === 'ok') {
-      return NextResponse.redirect(new URL('/', url.origin));
+      // 303 so the browser replaces the token URL; no-store and no-referrer keep the token out of caches and
+      // out of the Referer header sent to the next page.
+      const done = NextResponse.redirect(new URL('/', url.origin), 303);
+      done.headers.set('Cache-Control', 'no-store');
+      done.headers.set('Referrer-Policy', 'no-referrer');
+      return done;
     }
     if (result === 'invalid_token') {
       return page(

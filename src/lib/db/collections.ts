@@ -5,6 +5,8 @@ export const COLLECTIONS = {
   // App-only settings (avatar) keyed by EmpId.
   userSettings: 'userSettings',
   sessions: 'sessions',
+  // AuthX sign-in tokens already used (SHA-256 only), so a token copied from a URL can't start a second session.
+  authxUsedTokens: 'authx_used_tokens',
   projects: 'projects',
   tasks: 'tasks',
   comments: 'comments',

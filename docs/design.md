@@ -317,7 +317,7 @@ Index: `{ projectId: 1, state: 1, createdAt: -1 }`.
 ## 6. Authentication and sessions
 
 > **As built:** the app doesn't create users or store passwords. People sign in through the company **AuthX** directory, and the users in `users` are imported from AuthX and treated as read-only. Each person's role comes from their AuthX access codes (§2). Each request checks AuthX again, so removing someone's access in AuthX ends their access straight away. Sessions keep the design below: a random token, only its SHA-256 hash stored, and an HttpOnly cookie. Two security items must be fixed before external users get access (Q14):
-> - `src/lib/authx/token.ts` skips the token signature check when `AUTHX_JWT_SECRET` is unset.
+> - `src/lib/authx/token.ts` never checks the token signature (decision 2026-12-20: AuthX doesn't share its signing key, so `AUTHX_JWT_SECRET` was removed). A forged token for an active employee would be accepted.
 > - Sign-in by email alone is available outside production.
 >
 > The rest of this section describes the original password-based plan.
@@ -536,4 +536,4 @@ If one of them handles all four, adopting it is cheaper than building. If not (r
 | Q11 | Per-project Scrum Masters: should Scrum Master rights (sprints, closing work, planning poker, seeing others' activity) apply only in projects where they're listed, with Managers choosing who is listed? Who can be picked: only people with `AAP-SPM-SM`, or anyone? | **Decided:** yes, except seeing others' activity, which stays role-wide. Only people with `AAP-SPM-SM`; a Manager sets them in project settings. Only Managers create projects (§2). |
 | Q12 | Anyone can set any task's assignee (§2.2). Keep it, or let Employees only take unassigned tasks or hand over their own? | Keep for now. Narrow it if people reassign each other's work |
 | Q13 | Done is limited to Managers and Scrum Masters. The original RBAC matrix gave Team Leads closure rights ("Mandatory Gate"). Should Team Leads be able to close their team's stories and bugs? | **Decided** (with Q11): no. Only Managers and the project's Scrum Masters close stories, bugs, spikes and tasks. Team Leads and Employees can close only sub-tasks assigned to them. |
-| Q14 | Before any external (client/stakeholder) user signs in: require `AUTHX_JWT_SECRET`, and remove email-only sign-in? | Yes, both, before the client role exists. **For now (2026-12-16) the Vercel deployment uses email-only sign-in on purpose** (`ALLOW_EMAIL_ONLY_LOGIN=true`) until AuthX is set up. |
+| Q14 | Before any external (client/stakeholder) user signs in: verify AuthX tokens (needs AuthX's key, a verify endpoint or a public key), and remove email-only sign-in? | Yes, both, before the client role exists. **For now (2026-12-16) the Vercel deployment uses email-only sign-in on purpose** (`ALLOW_EMAIL_ONLY_LOGIN=true`) until AuthX is set up. |

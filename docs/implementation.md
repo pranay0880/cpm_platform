@@ -207,7 +207,7 @@ their own services.
 
 | Piece | File | How it works |
 |---|---|---|
-| AuthX sign-in | `app/login/page.tsx`, `app/login/authx/route.ts`, `lib/authx/token.ts` | The only way in. "Continue with AuthX" goes to `AUTHX_LOGIN_URL?redirect_uri=…`; AuthX returns to `/login?token=<JWT>`, which hands it to the route. The token is checked (HS256 with `AUTHX_JWT_SECRET`, then `exp` and `nbf`); in production a missing secret refuses every token. **Only the EmpId is taken from the token**: access and role are read from our own `users` collection (next rows). The session lasts until the token's `exp`. |
+| AuthX sign-in | `app/login/page.tsx`, `app/login/authx/route.ts`, `lib/authx/token.ts` | The only way in. "Continue with AuthX" goes to `AUTHX_LOGIN_URL?redirect_uri=…`; AuthX returns to `/login?token=<JWT>`, which hands it to the route. The token's format, `exp` and `nbf` are checked, but **not its signature**: AuthX doesn't share its signing key, so `AUTHX_JWT_SECRET` was removed (2026-12-20). **Only the EmpId is taken from the token**: access and role are read from our own `users` collection (next rows). The session lasts until the token's `exp`. |
 | Sessions | `lib/auth/session.ts` | A random token in the HttpOnly cookie `pmp_session`; only its SHA-256 is stored. Lifetime is 12 hours. Every request re-reads the person, so a role change or lost access applies on the next page load. |
 | "Active user" | `lib/authx/directory.ts` | `Active != false`, an `Access` entry matching `^AAP-SPM-`, and an empty `lastWorkingDate`. |
 | Roles | `lib/authx/roles.ts` | `AAP-SPM-ADMIN` and `-MGR` → Manager, `-SM` → Scrum Master, `-LEAD` → Team Lead, `-USER` → Employee. With several codes, the highest wins. The prefix comes from `AUTHX_PROJECT_CODE` (default `AAP-SPM`). |
@@ -364,7 +364,7 @@ Every variable is documented in `.env.example`, and the Vercel values are in `do
 | Variable | Needed for |
 |---|---|
 | `MONGODB_URI`, `MONGODB_DB` | Always |
-| `AUTHX_LOGIN_URL`, `AUTHX_JWT_SECRET`, `AUTHX_PROJECT_CODE` | AuthX sign-in, and the role prefix (default `AAP-SPM`) |
+| `AUTHX_LOGIN_URL`, `AUTHX_PROJECT_CODE` | AuthX sign-in, and the role prefix (default `AAP-SPM`) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_MAIL`, `SMTP_PASSWORD`, `EMAIL_FROM` | Email |
 | `TEAMS_WEBHOOK_SECRET`, `APP_URL` | Teams posts, and links in messages |
 | `APP_TIME_ZONE` | "Today", due dates and sprint days (default `Asia/Kolkata`) |
@@ -441,7 +441,7 @@ A full audit has not been done.
 
 | # | Gap | Effect | Status |
 |---|---|---|---|
-| 2 | AuthX tokens are **not verified** in development when `AUTHX_JWT_SECRET` is unset | Anyone reaching a dev server could forge a sign-in | Production refuses all tokens without the secret; set it locally once AuthX shares the key. |
+| 2 | AuthX token signatures are **never verified** (AuthX doesn't share its key) | Anyone who knows the token format could sign in as any active employee, on any deployment | Keep the site internal. Fix by having AuthX offer a token-check endpoint or a public key (RS256). |
 | 3 | The user import **replaces all users** | Hand-added roles in `PMP.users` are lost on re-import | **Deferred to the AuthX switch.** Until then, add roles in AuthX as well as in `PMP.users`. |
 | 4 | No automated tests | Regressions are caught only by typecheck, lint, build and manual checks | **By decision** (2026-12-17). |
 | 5 | Attachments are limited to **4 MB** (Vercel's body limit) | Large files can't be attached | **Accepted** (2026-12-17). Lifting it needs direct uploads to object storage. |

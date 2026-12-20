@@ -35,7 +35,7 @@ Vercel's servers don't have fixed IP addresses on standard plans. In Atlas → *
 
 **Decision (2026-12-20):** AuthX is the only way to sign in. It only confirms who the person is (their EmpId). Whether they may use Cadence, and their role, comes from the `users` collection in our own database (`MONGODB_URI`): they must be active, with no last working date, and have an `AAP-SPM-*` access code.
 
-- Set `AUTHX_LOGIN_URL` and `AUTHX_JWT_SECRET` on Vercel. Without the secret, production refuses every sign-in.
+- Set `AUTHX_LOGIN_URL` on Vercel. There is no signing secret: AuthX doesn't share its key, so tokens are read without checking their signature. **Anyone who knows the token format could sign in as any active employee**, so keep the site internal. Delete any old `AUTHX_JWT_SECRET` or `AUTHX_SKIP_SIGNATURE_CHECK` variables.
 - After sign-in, AuthX sends people back to `<site address>/login?token=…`. Ask the AuthX admin to allow the production address, for example `https://cpm-platform.vercel.app`, or the custom domain you add later. Preview deployments have their own addresses and can't sign in unless those are allowed too.
 
 ## Deploy
@@ -54,7 +54,6 @@ To deploy from a laptop instead: `npm i -g vercel`, then `vercel link` and `verc
 | `MONGODB_URI` | the production Atlas connection string | **Required.** Mark it *Sensitive*. |
 | `MONGODB_DB` | `PMP` | **Required.** |
 | `AUTHX_LOGIN_URL` | `https://authx.aapmor.com/` | **Required.** AuthX is the only sign-in. Add the deployed address to AuthX's allowed redirects. |
-| `AUTHX_JWT_SECRET` | the key AuthX signs tokens with | **Required.** Without it production refuses every sign-in. Mark it *Sensitive*. |
 | `AUTHX_PROJECT_CODE` | `AAP-SPM` | Optional; this is the default. It's the prefix of the access codes in our own `users` collection, which decide who can use Cadence and their role. |
 | `APP_TIME_ZONE` | `Asia/Kolkata` | Optional; this is the default. Vercel's servers run in UTC, so this keeps "today", due dates and sprint days correct. |
 | `SMTP_HOST`, `SMTP_PORT` | e.g. `smtp.gmail.com`, `465` | Needed for email notifications. Port 465 uses TLS; 587 uses STARTTLS. |

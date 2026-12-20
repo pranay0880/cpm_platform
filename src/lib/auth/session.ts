@@ -48,6 +48,32 @@ export async function createSession(empId: string, expiresAt?: Date): Promise<vo
   });
 }
 
+let usedTokenIndexReady = false;
+
+/**
+ * Records an AuthX token as used; false if it was used before. AuthX puts the token in the URL, so it can end
+ * up in browser history, logs or a pasted link: this makes each token start one session only. Only its
+ * SHA-256 is stored, and MongoDB drops the record once the token has expired.
+ */
+async function claimAuthxToken(token: string, empId: string, expiresAt: Date): Promise<boolean> {
+  const used = (await getDb()).collection<{ _id: string; empId: string; expiresAt: Date }>(
+    COLLECTIONS.authxUsedTokens,
+  );
+  if (!usedTokenIndexReady) {
+    await used.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+    usedTokenIndexReady = true;
+  }
+  try {
+    await used.insertOne({ _id: hashToken(token), empId, expiresAt });
+    return true;
+  } catch (error) {
+    if ((error as { code?: number }).code === 11000) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 /**
  * AuthX mode: checks the token from the AuthX redirect, then starts a session that ends with the token.
  * Says why when it refuses.
@@ -60,6 +86,10 @@ export async function startSessionFromAuthx(token: string): Promise<'ok' | 'inva
   }
   if (!(await getActiveAppUser(claims.EmpId))) {
     return 'no_access';
+  }
+  if (!(await claimAuthxToken(token, claims.EmpId, new Date(claims.exp * MS_PER_SECOND)))) {
+    console.warn('[authx] sign-in token refused: already used');
+    return 'invalid_token';
   }
   await createSession(claims.EmpId, new Date(claims.exp * MS_PER_SECOND));
   return 'ok';
