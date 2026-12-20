@@ -33,8 +33,22 @@ export interface CalendarEvent {
   leaveId: string | null;
 }
 
+/** A sprint drawn as one thread from its start day to its end day. Days are yyyy-mm-dd. */
+export interface SprintSpan {
+  id: string;
+  title: string;
+  projectName: string;
+  href: string;
+  start: string;
+  end: string;
+  /** The sprint is closed. */
+  done: boolean;
+}
+
 export interface CalendarData {
   events: CalendarEvent[];
+  /** Sprints with both dates that overlap the range, oldest start first. */
+  sprintSpans: SprintSpan[];
   /** Leave overlapping the range, for the list under the calendar. */
   leaves: LeaveEntry[];
 }
@@ -115,7 +129,11 @@ export async function getCalendarEvents(input: {
     db
       .collection<SprintDoc>(COLLECTIONS.sprints)
       .find(
-        { projectId: { $in: activeIds }, $or: [{ startDate: range }, { endDate: range }] },
+        {
+          projectId: { $in: activeIds },
+          // Starts or ends in the range, or runs across all of it.
+          $or: [{ startDate: range }, { endDate: range }, { startDate: { $lt: input.from }, endDate: { $gt: input.to } }],
+        },
         { projection: { name: 1, startDate: 1, endDate: 1, state: 1, projectId: 1 } },
       )
       .toArray(),
@@ -174,12 +192,24 @@ export async function getCalendarEvents(input: {
   }
   const inRange = (date: Date | null): date is Date =>
     Boolean(date) && date!.getTime() >= input.from.getTime() && date!.getTime() <= input.to.getTime();
+  const sprintSpans: SprintSpan[] = [];
   for (const sprint of sprints) {
     const project = projectById.get(sprint.projectId.toHexString());
     if (!project) {
       continue;
     }
     const href = `/projects/${project.projectCode}/board?sprint=${sprint._id.toHexString()}`;
+    if (sprint.startDate && sprint.endDate && sprint.endDate >= sprint.startDate) {
+      sprintSpans.push({
+        id: sprint._id.toHexString(),
+        title: sprint.name,
+        projectName: project.name,
+        href,
+        start: isoDay(sprint.startDate),
+        end: isoDay(sprint.endDate),
+        done: sprint.state === 'closed',
+      });
+    }
     const base = {
       title: sprint.name,
       taskCode: null,
@@ -281,6 +311,7 @@ export async function getCalendarEvents(input: {
     events: events.sort(
       (a, b) => a.day.localeCompare(b.day) || order[a.kind] - order[b.kind] || a.title.localeCompare(b.title),
     ),
+    sprintSpans: sprintSpans.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end)),
     leaves,
   };
 }

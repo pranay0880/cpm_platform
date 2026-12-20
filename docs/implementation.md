@@ -1,4 +1,4 @@
-# AAPMOR Project Hub: Implementation
+# Cadence by AAPMOR: Implementation
 
 | | |
 |---|---|
@@ -96,7 +96,7 @@ src/
   instrumentation.ts          applies the optional DNS override at server start
   app/
     layout.tsx, globals.css   fonts, theme tokens (@theme), keyframes
-    login/                    email sign-in page and action; authx/route.ts for the AuthX hand-off
+    login/                    sign-in page ("Continue with AuthX"); authx/route.ts for the AuthX hand-off
     (app)/                    every signed-in screen (route group; layout = AppShell)
       page.tsx                role-based dashboard
       actions.ts              sign out
@@ -207,9 +207,7 @@ their own services.
 
 | Piece | File | How it works |
 |---|---|---|
-| Login mode | `lib/auth/login-mode.ts` | `LOGIN_MODE=email` (default) or `authx`. Email-only sign-in is refused in production unless `ALLOW_EMAIL_ONLY_LOGIN=true`. |
-| Email sign-in | `app/login/actions.ts` | Finds an **active Project Hub user** by email (`findActiveAppUserByEmail`) and creates a session. There is no password. |
-| AuthX sign-in | `app/login/authx/route.ts`, `lib/authx/token.ts` | Redirects to `AUTHX_LOGIN_URL?redirect_uri=…`. AuthX returns `?token=<JWT>`. The token is checked: HS256 signature **only if `AUTHX_JWT_SECRET` is set**, then `exp` and `nbf`. Then the user must be active with an `AAP-SPM-*` code. The session lasts until the token's `exp`. The AuthX code is kept but unused while `LOGIN_MODE=email`. |
+| AuthX sign-in | `app/login/page.tsx`, `app/login/authx/route.ts`, `lib/authx/token.ts` | The only way in. "Continue with AuthX" goes to `AUTHX_LOGIN_URL?redirect_uri=…`; AuthX returns to `/login?token=<JWT>`, which hands it to the route. The token is checked (HS256 with `AUTHX_JWT_SECRET`, then `exp` and `nbf`); in production a missing secret refuses every token. **Only the EmpId is taken from the token**: access and role are read from our own `users` collection (next rows). The session lasts until the token's `exp`. |
 | Sessions | `lib/auth/session.ts` | A random token in the HttpOnly cookie `pmp_session`; only its SHA-256 is stored. Lifetime is 12 hours. Every request re-reads the person, so a role change or lost access applies on the next page load. |
 | "Active user" | `lib/authx/directory.ts` | `Active != false`, an `Access` entry matching `^AAP-SPM-`, and an empty `lastWorkingDate`. |
 | Roles | `lib/authx/roles.ts` | `AAP-SPM-ADMIN` and `-MGR` → Manager, `-SM` → Scrum Master, `-LEAD` → Team Lead, `-USER` → Employee. With several codes, the highest wins. The prefix comes from `AUTHX_PROJECT_CODE` (default `AAP-SPM`). |
@@ -339,7 +337,7 @@ their own services.
 - **Page** (`app/(app)/calendar/page.tsx`): a Monday-first month grid (tablet and up) with up to 3 items per day and "+ n more"; an agenda list of dated days on phones. Previous / Today / Next; state is in the URL (`month`, `scope`, `project`).
 - **Marks:** tickets show their type icon; sprint start ▶, sprint end ■, release ◆, deadline ⚑, so kinds differ by more than colour. Overdue tickets (due before today, not done) are red; done items are struck through. Today is outlined.
 - **Tickets open in the side panel** (`?task=P1-0004`, the same panel as the board); other items link to their sprint board, release page or project settings.
-- **Leave** (`services/leave.ts`, `lib/leave/rules.ts`, collection `leaves`): entered in Project Hub for planning only (no approval; formal leave stays with HR). Anyone can add leave for anyone, from **Add leave** under the calendar (who, first and last day, type: annual, sick, personal, half day or other; optional note). At most 90 days per entry; overlapping leave for the same person is refused. Each day shows as ◐ in light green on the calendar, and the month's leave is listed below it with who added it and a **Remove** button (two-step confirm), shown only to the person on leave, whoever added it, and Managers; the server enforces the same rule in the delete filter. Leave shown: everyone's under Everyone; otherwise the people of the projects shown (assignees and Scrum Masters, plus you).
+- **Leave** (`services/leave.ts`, `lib/leave/rules.ts`, collection `leaves`): entered in Cadence for planning only (no approval; formal leave stays with HR). Anyone can add leave for anyone, from **Add leave** under the calendar (who, first and last day, type: annual, sick, personal, half day or other; optional note). At most 90 days per entry; overlapping leave for the same person is refused. Each day shows as ◐ in light green on the calendar, and the month's leave is listed below it with who added it and a **Remove** button (two-step confirm), shown only to the person on leave, whoever added it, and Managers; the server enforces the same rule in the delete filter. Leave shown: everyone's under Everyone; otherwise the people of the projects shown (assignees and Scrum Masters, plus you).
 - **Due while on leave:** a ticket due on a day its assignee is on leave gets ⚠ on the calendar, and a warning under its due date on the ticket page and side panel.
 - **Updates when leave changes** (`services/leave-updates.ts`, after the response, never failing the change): for every active project the person has tickets in or is a Scrum Master of,
   - a **Teams post** (event **Leave added or removed**, on by default for new channels; existing channels tick it in Settings → Teams) saying who is on leave and when, with up to 5 of their tickets in that project due meanwhile;
@@ -366,7 +364,6 @@ Every variable is documented in `.env.example`, and the Vercel values are in `do
 | Variable | Needed for |
 |---|---|
 | `MONGODB_URI`, `MONGODB_DB` | Always |
-| `LOGIN_MODE`, `ALLOW_EMAIL_ONLY_LOGIN` | Choosing the sign-in method |
 | `AUTHX_LOGIN_URL`, `AUTHX_JWT_SECRET`, `AUTHX_PROJECT_CODE` | AuthX sign-in, and the role prefix (default `AAP-SPM`) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_MAIL`, `SMTP_PASSWORD`, `EMAIL_FROM` | Email |
 | `TEAMS_WEBHOOK_SECRET`, `APP_URL` | Teams posts, and links in messages |
@@ -444,8 +441,7 @@ A full audit has not been done.
 
 | # | Gap | Effect | Status |
 |---|---|---|---|
-| 1 | **Email-only sign-in is on in production** (`ALLOW_EMAIL_ONLY_LOGIN=true`) | Anyone who knows a colleague's work email can sign in as them, and audit names can't be trusted | **Deferred until AuthX sign-in is switched on** (`LOGIN_MODE=authx`, design.md Q14). Vercel Deployment Protection can limit access meanwhile. |
-| 2 | AuthX tokens are **not verified** when `AUTHX_JWT_SECRET` is unset | Forged tokens would be accepted in AuthX mode | **Deferred to the AuthX switch:** set `AUTHX_JWT_SECRET` then, and make it required in AuthX mode. |
+| 2 | AuthX tokens are **not verified** in development when `AUTHX_JWT_SECRET` is unset | Anyone reaching a dev server could forge a sign-in | Production refuses all tokens without the secret; set it locally once AuthX shares the key. |
 | 3 | The user import **replaces all users** | Hand-added roles in `PMP.users` are lost on re-import | **Deferred to the AuthX switch.** Until then, add roles in AuthX as well as in `PMP.users`. |
 | 4 | No automated tests | Regressions are caught only by typecheck, lint, build and manual checks | **By decision** (2026-12-17). |
 | 5 | Attachments are limited to **4 MB** (Vercel's body limit) | Large files can't be attached | **Accepted** (2026-12-17). Lifting it needs direct uploads to object storage. |

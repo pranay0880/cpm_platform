@@ -21,7 +21,7 @@ function settings() {
     return null;
   }
   const port = Number(process.env.SMTP_PORT) || 465;
-  return { host, port, user, pass, from: process.env.EMAIL_FROM?.trim() || `Project Hub <${user}>` };
+  return { host, port, user, pass, from: process.env.EMAIL_FROM?.trim() || `Cadence <${user}>` };
 }
 
 /** Whether SMTP is configured; without it no emails are sent and nothing else changes. */

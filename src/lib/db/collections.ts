@@ -22,6 +22,6 @@ export const COLLECTIONS = {
   credits: 'credits',
   // App-wide settings, one document per area (e.g. _id "credits": rule values).
   settings: 'settings',
-  // Leave entered in Project Hub, shown on the calendar (src/lib/services/leave.ts).
+  // Leave entered in Cadence, shown on the calendar (src/lib/services/leave.ts).
   leaves: 'leaves',
 } as const;

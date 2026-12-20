@@ -226,7 +226,7 @@ export async function sendTeamsTest(
   const base = await appUrl();
   return deliver(doc, {
     context: `${project.projectCode} · ${project.name}`,
-    headline: 'Project Hub is connected to this channel',
+    headline: 'Cadence is connected to this channel',
     title: `${actor} sent this test message. Project updates you chose will appear here.`,
     url: base ? `${base}/projects/${project.projectCode}/board` : null,
   });

@@ -1,4 +1,4 @@
-# AAPMOR Project Hub — Design Document
+# Cadence by AAPMOR — Design Document
 
 | | |
 |---|---|
@@ -435,7 +435,7 @@ Each project can post its updates to one Teams channel, through a **Teams Workfl
 
 - **Settings tab** (`/projects/<code>/settings`): everyone sees whether a channel is connected; Managers and Scrum Masters (`canManageTeamsChannel`) paste the webhook URL, choose events, pause posting, send a test message or disconnect. Setup steps are on the page.
 - **Events** (`src/lib/teams/events.ts`), each a tick box. On by default: ticket created, moved to Done, sprint started or completed, planning poker started. Off by default: other status changes, assignee changed, comments. Sub-task events are skipped unless "Include sub-tasks" is ticked.
-- **Message:** one Adaptive Card per event: project, who did what ("Pranay Dasari moved P1-0004 to Done"), the ticket title, details (status from → to, assignee, comment excerpt) and an **Open in Project Hub** button. Links use `APP_URL`, else Vercel's production domain.
+- **Message:** one Adaptive Card per event: project, who did what ("Pranay Dasari moved P1-0004 to Done"), the ticket title, details (status from → to, assignee, comment excerpt) and an **Open in Cadence** button. Links use `APP_URL`, else Vercel's production domain.
 - **Safety:** only Microsoft webhook hosts are accepted (`*.api.powerplatform.com`, `*.logic.azure.com`, `*.webhook.office.com`), so the server can't be pointed at other addresses. The URL is a secret (anyone with it can post), so it's encrypted at rest and never shown again.
 - **Reliability:** posts run after the response (`after()` from `next/server`) with a 10-second timeout, and failures never affect the change. They are best-effort: not retried. The last result (delivered, or the error such as "workflow deleted") shows on the Settings tab.
 - **Limits:** the workflow runs as the person who created it in Teams; if they leave, it stops and must be recreated. Microsoft throttles very busy workflows. Everyone in the channel sees what is posted (ticket titles, comment excerpts), so keep comment posts off if the channel includes people outside the project.
@@ -454,7 +454,7 @@ People earn credit points for finishing work well; see docs/implementation.md §
 - **Turning it off:** each person has "Email me about important notifications" on their own profile (`userSettings.emailNotifications`, on unless switched off). The footer of every email links there.
 - **Daily reminders:** due-date and sprint reminders used to be created only when the person opened the app. A Vercel Cron Job (`/api/cron/reminders`, about 9:00 IST; optionally protected by `CRON_SECRET`, which Vercel sends as a bearer token; without it, extra calls send nothing twice) now creates them for everyone each morning, so the emails arrive before people open the app. Each reminder is still created once per item per day, so nothing is sent twice.
 - **Sending:** SMTP via nodemailer (`src/lib/email/mailer.ts`), with the same settings names as AAPMOR's other internal apps (`SMTP_HOST`, `SMTP_PORT`, `SMTP_MAIL`, `SMTP_PASSWORD`, `EMAIL_FROM`). Currently a Gmail account. Emails go out after the response (`after()`), one connection per batch; failures are logged (subject only) and never affect the change. Best-effort: no retries or queue. Without SMTP settings nothing is sent.
-- **Content:** subject `[CPM] Assigned to you: P1-0004 Title`, a one-line summary, the ticket, the comment excerpt for mentions, and an **Open in Project Hub** button (links use `APP_URL`, else Vercel's production domain). Plain HTML with a text version.
+- **Content:** subject `[CPM] Assigned to you: P1-0004 Title`, a one-line summary, the ticket, the comment excerpt for mentions, and an **Open in Cadence** button (links use `APP_URL`, else Vercel's production domain). Plain HTML with a text version.
 - **Later:** a daily digest of other unread notifications; sending from an aapmor.com address (Microsoft 365 or a verified domain) so emails don't come from a Gmail address.
 
 ---

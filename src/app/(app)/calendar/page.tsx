@@ -8,6 +8,7 @@ import {
   type CalendarEvent,
   type CalendarEventKind,
   type CalendarScope,
+  type SprintSpan,
 } from '@/lib/services/calendar';
 import { listCreditProjects } from '@/lib/services/credits';
 import { companyToday } from '@/lib/sprints/next';
@@ -120,7 +121,7 @@ async function CalendarView({ searchParams }: { searchParams: Props['searchParam
     days.push(new Date(at));
   }
 
-  const [{ events, leaves }, people] = await Promise.all([
+  const [{ events, sprintSpans, leaves }, people] = await Promise.all([
     getCalendarEvents({
       from: gridStart,
       to: gridEnd,
@@ -130,6 +131,7 @@ async function CalendarView({ searchParams }: { searchParams: Props['searchParam
     }),
     listActivePeople(),
   ]);
+  const threadLanes = laneSprints(sprintSpans);
   const byDay = new Map<string, CalendarEvent[]>();
   for (const event of events) {
     byDay.set(event.day, [...(byDay.get(event.day) ?? []), event]);
@@ -358,7 +360,7 @@ async function CalendarView({ searchParams }: { searchParams: Props['searchParam
                 <th
                   key={day}
                   scope="col"
-                  className={`px-3 py-2.5 text-left text-xs font-semibold tracking-wide uppercase ${index >= 5 ? 'text-zinc-500' : 'text-zinc-600'}`}
+                  className={`px-3 py-2.5 text-left text-xs font-semibold tracking-wide uppercase ${index >= 5 ? 'bg-sky-50 text-sky-800' : 'text-zinc-600'}`}
                 >
                   {day}
                 </th>
@@ -381,22 +383,42 @@ async function CalendarView({ searchParams }: { searchParams: Props['searchParam
                       key={key}
                       aria-current={isToday ? 'date' : undefined}
                       className={`h-32 border border-zinc-100 p-1.5 align-top transition-colors hover:bg-brand-50/30 ${
-                        isToday ? 'bg-brand-50/50' : !inMonth ? 'bg-zinc-50/70' : weekend ? 'bg-zinc-50/40' : 'bg-white'
+                        isToday
+                          ? 'bg-brand-50/50'
+                          : weekend
+                            ? inMonth
+                              ? 'bg-sky-50/70'
+                              : 'bg-sky-50/30'
+                            : !inMonth
+                              ? 'bg-zinc-50/70'
+                              : 'bg-white'
                       }`}
                     >
                       <p className="flex items-center gap-1.5 px-0.5">
                         <span
                           className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-xs font-semibold tabular-nums ${
-                            isToday ? 'bg-brand-700 text-white shadow-sm' : inMonth ? 'text-zinc-800' : 'text-zinc-400'
+                            isToday
+                              ? 'bg-brand-700 text-white shadow-sm'
+                              : weekend
+                                ? inMonth
+                                  ? 'text-sky-800'
+                                  : 'text-sky-300'
+                                : inMonth
+                                  ? 'text-zinc-800'
+                                  : 'text-zinc-400'
                           }`}
                         >
                           {day.getUTCDate()}
                         </span>
                         {isToday && <span className="text-[11px] font-semibold text-brand-800">Today</span>}
+                        {weekend && inMonth && !isToday && (
+                          <span className="text-[11px] font-medium text-sky-700">Weekend</span>
+                        )}
                         {dayEvents.length > 0 && !isToday && (
                           <span className="sr-only">{`, ${dayEvents.length} items`}</span>
                         )}
                       </p>
+                      <SprintThreads lanes={threadLanes} day={key} />
                       <ul className="mt-1 space-y-1">
                         {shown.map((event) => (
                           <li key={event.id}>{eventLink(event, true)}</li>
@@ -579,5 +601,59 @@ async function CalendarView({ searchParams }: { searchParams: Props['searchParam
         )}
       </section>
     </>
+  );
+}
+
+/** Most threads drawn in one day; more sprints than this still show their start and end items. */
+const MAX_THREAD_LANES = 3;
+
+/**
+ * Puts each sprint on the first lane that is free by its start day, so overlapping sprints sit on separate lines
+ * and a sprint keeps the same line on every day it covers.
+ */
+function laneSprints(spans: SprintSpan[]): SprintSpan[][] {
+  const lanes: SprintSpan[][] = [];
+  for (const span of spans) {
+    const lane = lanes.find((row) => row[row.length - 1]!.end < span.start);
+    if (lane) {
+      lane.push(span);
+    } else if (lanes.length < MAX_THREAD_LANES) {
+      lanes.push([span]);
+    }
+  }
+  return lanes;
+}
+
+/**
+ * The thread that joins a sprint's start to its end: a line through every day it covers, with a dot on the first
+ * and last day. Lanes keep their place even on days without a sprint, so lines stay straight across a week.
+ */
+function SprintThreads({ lanes, day }: { lanes: SprintSpan[][]; day: string }) {
+  if (lanes.length === 0) {
+    return null;
+  }
+  return (
+    <div className="mt-1 space-y-1" aria-hidden="true">
+      {lanes.map((lane, index) => {
+        const span = lane.find((item) => item.start <= day && day <= item.end);
+        if (!span) {
+          return <div key={index} className="h-2" />;
+        }
+        const first = day === span.start;
+        const last = day === span.end;
+        const tone = span.done ? 'bg-violet-300' : 'bg-violet-500';
+        return (
+          <div
+            key={index}
+            title={`${span.title} · ${span.projectName}`}
+            className={`relative flex h-2 items-center ${first ? 'ml-1' : '-ml-[7px]'} ${last ? 'mr-1' : '-mr-[7px]'}`}
+          >
+            <span className={`h-0.5 w-full ${tone} ${first ? 'rounded-l-full' : ''} ${last ? 'rounded-r-full' : ''}`} />
+            {first && <span className={`absolute left-0 h-2 w-2 rounded-full ${tone}`} />}
+            {last && <span className={`absolute right-0 h-2 w-2 rounded-full ${tone}`} />}
+          </div>
+        );
+      })}
+    </div>
   );
 }

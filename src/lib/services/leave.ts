@@ -88,7 +88,7 @@ export async function addLeave(input: {
     return { error: 'A half day is a single day: use the same first and last day.' };
   }
   if (!(await isActiveAppUser(input.personId))) {
-    return { error: 'Choose someone who uses Project Hub.' };
+    return { error: 'Choose someone who uses Cadence.' };
   }
   const collection = await leaves();
   const clash = await collection.findOne(

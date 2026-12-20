@@ -339,7 +339,7 @@ export interface CreditSettingsDoc {
   updatedAt: Date;
 }
 
-/** Someone's leave, entered in Project Hub (informational; anyone can add or remove it). Days are midnight UTC. */
+/** Someone's leave, entered in Cadence (informational; anyone can add or remove it). Days are midnight UTC. */
 export interface LeaveDoc {
   _id: ObjectId;
   personId: PersonId;

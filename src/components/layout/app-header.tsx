@@ -11,12 +11,14 @@ import { countUnread } from '@/lib/services/notifications';
 import { countApprovalsFor } from '@/lib/services/approvals';
 import { NotificationBell } from '@/components/notifications/notification-bell';
 import { NavMenu } from './nav-menu';
+import { TaskTypeIcon } from '@/components/tasks/task-icons';
 import { ProfileMenu } from './profile-menu';
 import { SideLink } from './side-link';
 import { NavSection } from './nav-section';
 import { SearchPalette } from './search-palette';
 import { MobileMenuButton, Sidebar, SidebarProvider } from './sidebar';
 import { COLLAPSIBLE_TEXT } from './sidebar-classes';
+import { LogoMark } from './logo';
 
 const icon = (path: string) => (
   <svg
@@ -56,15 +58,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               href="/"
               className="flex min-w-0 items-center gap-2.5 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
             >
-              <span
-                aria-hidden="true"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-600 to-brand-800 shadow-[0_6px_14px_-6px_rgb(91_76_224/0.7)]"
-              >
-                <span className="h-3 w-3 rounded-full border-[3px] border-white" />
-              </span>
+              <LogoMark />
               <span className={`truncate text-[15px] leading-tight font-extrabold text-zinc-900 ${COLLAPSIBLE_TEXT}`}>
-                AAPMOR
-                <span className="block text-xs font-medium text-zinc-500">Project Hub</span>
+                Cadence
+                <span className="block text-xs font-medium text-zinc-500">by AAPMOR</span>
               </span>
             </Link>
           }
@@ -202,12 +199,26 @@ async function SidebarLists() {
   );
 }
 
+/** A folder in the brand colour, drawn like the work-item type icons (16 × 16 rounded square). */
+function ProjectIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0">
+      <rect width="16" height="16" rx="3" fill="#5b4ce0" />
+      <path d="M3.5 5.2c0-.4.3-.7.7-.7h2.4l1.1 1.2h4.1c.4 0 .7.3.7.7v4.9c0 .4-.3.7-.7.7H4.2c-.4 0-.7-.3-.7-.7z" fill="#fff" />
+    </svg>
+  );
+}
+
 async function CreateMenu() {
   const user = await requireUser();
   const items = [
-    ...(canCreateProject(user) ? [{ href: '/create/project', label: 'Project' }] : []),
+    ...(canCreateProject(user) ? [{ href: '/create/project', label: 'Project', icon: <ProjectIcon /> }] : []),
     ...(canCreateWorkItem()
-      ? CREATABLE_TYPES.map((type) => ({ href: `/create/work-item?type=${type}`, label: TASK_TYPE_LABELS[type] }))
+      ? CREATABLE_TYPES.map((type) => ({
+          href: `/create/work-item?type=${type}`,
+          label: TASK_TYPE_LABELS[type],
+          icon: <TaskTypeIcon type={type} decorative />,
+        }))
       : []),
   ];
   if (items.length === 0) {

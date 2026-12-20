@@ -2,13 +2,15 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 export interface NavMenuItem {
   href: string;
   label: string;
   /** Secondary text shown after the label. */
   hint?: string;
+  /** Small decorative symbol before the label, e.g. the work-item type icon. */
+  icon?: ReactNode;
 }
 
 interface NavMenuProps {
@@ -101,7 +103,16 @@ export function NavMenu({
             <ul>
               {items.map((item) => (
                 <li key={item.href}>
-                  <Link href={item.href} className={itemClass} onClick={() => setOpen(false)}>
+                  <Link
+                    href={item.href}
+                    className={`${itemClass} ${item.icon ? 'flex items-center gap-2.5' : ''}`}
+                    onClick={() => setOpen(false)}
+                  >
+                    {item.icon && (
+                      <span aria-hidden="true" className="flex shrink-0">
+                        {item.icon}
+                      </span>
+                    )}
                     {item.label}
                     {item.hint && <span className="ml-2 text-zinc-600">{item.hint}</span>}
                   </Link>

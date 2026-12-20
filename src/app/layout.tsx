@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    template: '%s · AAPMOR Project Hub',
-    default: 'AAPMOR Project Hub',
+    template: '%s · Cadence',
+    default: 'Cadence by AAPMOR',
   },
   description: "AAPMOR's internal project and task management platform.",
 };

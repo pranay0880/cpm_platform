@@ -7,9 +7,6 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
  */
 export interface AuthxClaims {
   EmpId: string;
-  Email: string;
-  FullName: string;
-  Access: string[];
   exp: number;
   nbf?: number;
 }
@@ -20,14 +17,18 @@ function decodeSegment(segment: string): unknown {
 
 /**
  * Reads an AuthX access token and checks exp/nbf.
- * The HS256 signature is checked only when AUTHX_JWT_SECRET is set. Without it the token is decoded
- * but NOT verified: anyone could hand-craft a token for any EmpId. Set the secret (same key as the
- * AuthX API) before production use.
+ * The HS256 signature is checked with AUTHX_JWT_SECRET (the AuthX API's signing key). In production a missing
+ * secret refuses every token. In development, without the secret, the token is decoded but NOT verified, so
+ * local sign-in works before the key is shared; never run like that where others can reach the app.
+ * Only the EmpId (who) and the times are used: access and roles come from our own database.
  * Returns null for anything invalid; never throws for a bad token.
  * `nowSeconds` is passed in so callers decide when the clock is read (cacheComponents).
  */
 export function verifyAuthxToken(token: string, nowSeconds: number): AuthxClaims | null {
   const secret = process.env.AUTHX_JWT_SECRET;
+  if (!secret && process.env.NODE_ENV === 'production') {
+    return null;
+  }
   const parts = token.split('.');
   if (parts.length !== 3) {
     return null;

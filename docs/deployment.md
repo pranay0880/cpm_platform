@@ -1,6 +1,6 @@
-# Deploying AAPMOR Project Hub to Vercel
+# Deploying Cadence by AAPMOR to Vercel
 
-Project Hub is a standard Next.js 16 app, so Vercel builds and runs it without a custom server. This guide covers the first deploy and the settings it depends on.
+Cadence is a standard Next.js 16 app, so Vercel builds and runs it without a custom server. This guide covers the first deploy and the settings it depends on.
 
 ## What's in the repo for Vercel
 
@@ -31,17 +31,12 @@ Most pages make several MongoDB queries, so the distance between Vercel's server
 
 Vercel's servers don't have fixed IP addresses on standard plans. In Atlas → **Network Access**, add `0.0.0.0/0` (allow from anywhere), and rely on a strong database password. Create a separate Atlas database user for production, with read/write access to the `PMP` database only. Vercel's paid plans offer fixed outbound IPs if allowing all addresses isn't acceptable.
 
-### 3. Sign-in: email only for now
+### 3. Sign-in: AuthX only
 
-**Current decision (2026-12-16):** production uses the same **email-only sign-in** as local development, while AuthX sign-in is being set up. Anyone who opens the site and types a colleague's work email is signed in as that colleague (only people imported from AuthX with an `AAP-SPM-*` access code). So:
+**Decision (2026-12-20):** AuthX is the only way to sign in. It only confirms who the person is (their EmpId). Whether they may use Cadence, and their role, comes from the `users` collection in our own database (`MONGODB_URI`): they must be active, with no last working date, and have an `AAP-SPM-*` access code.
 
-- **Share the address only inside the company,** and switch to AuthX before wider use.
-- **If your Vercel plan offers it, turn on Deployment Protection** (Vercel → Project → Settings → Deployment Protection, e.g. Vercel Authentication or a password). Then only invited people can reach the site at all.
-- Remember that every action is recorded under the signed-in name, and that name can't be trusted while email-only sign-in is on.
-
-### 3b. Later: register the Vercel address with AuthX
-
-When switching to AuthX: after sign-in, AuthX sends people back to `<site address>/login?token=…` (`src/app/login/authx/route.ts`). Ask the AuthX admin to allow the production address, for example `https://cpm-platform.vercel.app`, or the custom domain you add later. If AuthX restricts return addresses, preview deployments (which have their own addresses) can't sign in unless those addresses are allowed too.
+- Set `AUTHX_LOGIN_URL` and `AUTHX_JWT_SECRET` on Vercel. Without the secret, production refuses every sign-in.
+- After sign-in, AuthX sends people back to `<site address>/login?token=…`. Ask the AuthX admin to allow the production address, for example `https://cpm-platform.vercel.app`, or the custom domain you add later. Preview deployments have their own addresses and can't sign in unless those are allowed too.
 
 ## Deploy
 
@@ -58,15 +53,13 @@ To deploy from a laptop instead: `npm i -g vercel`, then `vercel link` and `verc
 |---|---|---|
 | `MONGODB_URI` | the production Atlas connection string | **Required.** Mark it *Sensitive*. |
 | `MONGODB_DB` | `PMP` | **Required.** |
-| `LOGIN_MODE` | `email` **(for now)** | Later: `authx` |
-| `ALLOW_EMAIL_ONLY_LOGIN` | `true` **(for now)** | **Required while `LOGIN_MODE=email`:** without it, production refuses every email sign-in and nobody can get in. Remove it when switching to AuthX. See the warning in step 3. |
-| `AUTHX_LOGIN_URL` | `https://authx.aapmor.com/` | Needed once `LOGIN_MODE=authx` |
-| `AUTHX_JWT_SECRET` | the key AuthX signs tokens with | Needed once `LOGIN_MODE=authx`; without it, AuthX tokens aren't verified (design.md Q14). Mark it *Sensitive*. |
-| `AUTHX_PROJECT_CODE` | `AAP-SPM` | Optional; this is the default. |
+| `AUTHX_LOGIN_URL` | `https://authx.aapmor.com/` | **Required.** AuthX is the only sign-in. Add the deployed address to AuthX's allowed redirects. |
+| `AUTHX_JWT_SECRET` | the key AuthX signs tokens with | **Required.** Without it production refuses every sign-in. Mark it *Sensitive*. |
+| `AUTHX_PROJECT_CODE` | `AAP-SPM` | Optional; this is the default. It's the prefix of the access codes in our own `users` collection, which decide who can use Cadence and their role. |
 | `APP_TIME_ZONE` | `Asia/Kolkata` | Optional; this is the default. Vercel's servers run in UTC, so this keeps "today", due dates and sprint days correct. |
 | `SMTP_HOST`, `SMTP_PORT` | e.g. `smtp.gmail.com`, `465` | Needed for email notifications. Port 465 uses TLS; 587 uses STARTTLS. |
 | `SMTP_MAIL`, `SMTP_PASSWORD` | the sending account and its password | Needed for email. For Gmail use an **App Password**, not the account password. Mark the password *Sensitive*. |
-| `EMAIL_FROM` | e.g. `Project Hub <aapmorblogs@gmail.com>` | Optional; defaults to `Project Hub <SMTP_MAIL>`. Gmail only keeps a different address if it's a verified "Send mail as" alias. |
+| `EMAIL_FROM` | e.g. `Cadence <aapmorblogs@gmail.com>` | Optional; defaults to `Cadence <SMTP_MAIL>`. Gmail only keeps a different address if it's a verified "Send mail as" alias. |
 | `TEAMS_WEBHOOK_SECRET` | a random string of 32+ characters | Needed to connect project Teams channels (Settings tab). It encrypts the saved webhook URLs: use the **same value** locally and on Vercel if they share a database, and don't change it later, or saved channels must be reconnected. Mark it *Sensitive*. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. |
 | `APP_URL` | `https://cpm-platform-ecru.vercel.app` | Optional. Address used in Teams message links; defaults to Vercel's production domain. Set it if you add a custom domain. |
 | `CRON_SECRET` | a random string of 32+ characters | **Optional for now.** When set, only Vercel Cron (which sends it automatically as `Authorization: Bearer …`) can run the daily reminders job. Without it the job is open to anyone; repeat runs send nothing twice. Mark it *Sensitive*. Generate one the same way as `TEAMS_WEBHOOK_SECRET`. |

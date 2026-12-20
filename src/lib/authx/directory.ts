@@ -65,7 +65,7 @@ const PERSON_PROJECTION = {
   lastWorkingDate: 1,
 } as const;
 
-/** Only people AuthX lists as active and who have some Project Hub access can use this app. */
+/** Only people AuthX lists as active and who have some Cadence access can use this app. */
 function appUserFilter(): Filter<AuthxUserDoc> {
   return {
     Active: { $ne: false },
@@ -106,7 +106,7 @@ function toPerson(user: AuthxUserDoc, avatar: string | null): Person {
     id: user.EmpId,
     name: displayName(user),
     email: user.Email.toLowerCase(),
-    // People who lost Project Hub access still show on old tickets, as employees.
+    // People who lost Cadence access still show on old tickets, as employees.
     role: roleFromAccess(user.Access) ?? 'employee',
     jobTitle: user.JobTitle || null,
     team: user.team || user.SpaceName || null,
@@ -134,7 +134,7 @@ export async function getPerson(empId: string): Promise<Person | null> {
   return (await findPeople([empId])).get(empId) ?? null;
 }
 
-/** A signed-in user's record, only while they are active and have Project Hub access. */
+/** A signed-in user's record, only while they are active and have Cadence access. */
 export async function getActiveAppUser(empId: string): Promise<Person | null> {
   const user = await (
     await authxUsers()
@@ -142,7 +142,7 @@ export async function getActiveAppUser(empId: string): Promise<Person | null> {
   return user ? (await withAvatars([user]))[0] : null;
 }
 
-/** Sign-in lookup by email (case-insensitive), only for active users with Project Hub access. */
+/** Sign-in lookup by email (case-insensitive), only for active users with Cadence access. */
 export async function findActiveAppUserByEmail(email: string): Promise<Person | null> {
   const pattern = new RegExp(`^${escapeRegex(email.trim())}$`, 'i');
   const user = await (
@@ -151,7 +151,7 @@ export async function findActiveAppUserByEmail(email: string): Promise<Person | 
   return user ? (await withAvatars([user]))[0] : null;
 }
 
-/** Is this EmpId someone who may be assigned work (active, with Project Hub access)? */
+/** Is this EmpId someone who may be assigned work (active, with Cadence access)? */
 export async function isActiveAppUser(empId: string): Promise<boolean> {
   return (await (await authxUsers()).countDocuments({ EmpId: empId, ...appUserFilter() }, { limit: 1 })) > 0;
 }

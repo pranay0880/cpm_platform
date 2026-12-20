@@ -1,5 +1,5 @@
 /**
- * Leave entered in Project Hub: informational, for planning (no approval; formal leave stays in HR).
+ * Leave entered in Cadence: informational, for planning (no approval; formal leave stays in HR).
  * Plain module (client and server).
  */
 export const LEAVE_TYPES = ['annual', 'sick', 'personal', 'half_day', 'other'] as const;

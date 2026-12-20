@@ -146,7 +146,7 @@ export const CREDIT_RULES: readonly CreditRule[] = [
     when: 'The project is completed within its approved budget.',
     scope: 'project',
     defaultPoints: 20,
-    inactiveReason: 'Not active yet: Project Hub doesn’t record budgets.',
+    inactiveReason: 'Not active yet: Cadence doesn’t record budgets.',
   },
 ];
 

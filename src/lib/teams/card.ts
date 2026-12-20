@@ -1,7 +1,7 @@
 /** Builds the message a Teams Workflows webhook posts to a channel: one Adaptive Card. Plain module. */
 
 export interface ChannelCard {
-  /** e.g. "CPM · AAPMOR Project Hub". */
+  /** e.g. "CPM · Cadence by AAPMOR". */
   context: string;
   /** e.g. "Pranay Dasari moved P1-0004 to Done". */
   headline: string;
@@ -10,7 +10,7 @@ export interface ChannelCard {
   facts?: { title: string; value: string }[];
   /** Quoted text, e.g. the start of a comment. */
   quote?: string | null;
-  /** Absolute link for the "Open in Project Hub" button; no button without one. */
+  /** Absolute link for the "Open in Cadence" button; no button without one. */
   url?: string | null;
 }
 
@@ -54,7 +54,7 @@ export function buildChannelMessage(card: ChannelCard) {
           version: '1.4',
           msteams: { width: 'Full' },
           body,
-          ...(card.url ? { actions: [{ type: 'Action.OpenUrl', title: 'Open in Project Hub', url: card.url }] } : {}),
+          ...(card.url ? { actions: [{ type: 'Action.OpenUrl', title: 'Open in Cadence', url: card.url }] } : {}),
         },
       },
     ],
