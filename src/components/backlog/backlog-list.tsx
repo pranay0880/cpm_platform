@@ -81,7 +81,7 @@ export function BacklogList({
           <section
             key={section.id}
             aria-labelledby={`${idPrefix}-section-${section.id}`}
-            className={`overflow-hidden rounded-2xl border bg-white shadow-tile ${
+            className={`rounded-2xl border bg-white shadow-tile ${
               section.state === 'active' ? 'border-brand-200' : 'border-zinc-200/80'
             }`}
           >
@@ -105,7 +105,7 @@ export function BacklogList({
                   move(taskCode, from, section.id);
                 }
               }}
-              className={`min-h-14 space-y-1.5 p-3 transition-colors ${
+              className={`min-h-14 space-y-1.5 rounded-b-2xl p-3 transition-colors ${
                 over === section.id ? 'bg-brand-50 ring-2 ring-brand-600 ring-inset' : ''
               }`}
             >
@@ -124,7 +124,7 @@ export function BacklogList({
                     setDragging({ taskCode: row.taskCode, from: section.id });
                   }}
                   onDragEnd={() => setDragging(null)}
-                  className={`group flex cursor-grab items-center gap-2.5 rounded-xl border border-zinc-200/80 bg-white px-2.5 py-2 text-sm transition hover:border-brand-200 hover:shadow-tile active:cursor-grabbing ${
+                  className={`group relative flex cursor-grab items-center has-[details[open]]:z-20 gap-2.5 rounded-xl border border-zinc-200/80 bg-white px-2.5 py-2 text-sm transition hover:border-brand-200 hover:shadow-tile active:cursor-grabbing ${
                     dragging?.taskCode === row.taskCode ? 'opacity-40 ring-2 ring-brand-600' : ''
                   } ${row.status?.category === 'done' ? 'bg-zinc-50/70' : ''}`}
                 >
@@ -223,7 +223,7 @@ function MoveMenu({ label, children }: { label: string; children: ReactNode }) {
       >
         <span aria-hidden="true">⋯</span>
       </summary>
-      <div className="absolute right-0 z-10 mt-1 w-52 rounded-2xl border border-zinc-200/80 bg-white py-1 shadow-pop">
+      <div className="absolute right-0 z-30 mt-1 w-52 rounded-2xl border border-zinc-200/80 bg-white py-1 shadow-pop">
         <p className="px-3 py-1 text-xs font-semibold uppercase tracking-wide text-zinc-600">Move to</p>
         <ul>{children}</ul>
       </div>
@@ -247,7 +247,7 @@ function SectionHeader({ section, Heading, id }: { section: BacklogListSection; 
   const isBacklog = section.state === 'backlog';
   return (
     <header
-      className={`flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3 ${
+      className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-t-2xl border-b px-4 py-3 ${
         section.state === 'active'
           ? 'border-brand-100 bg-gradient-to-r from-brand-50 to-white'
           : 'border-zinc-100 bg-zinc-50/60'

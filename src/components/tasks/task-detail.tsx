@@ -87,9 +87,9 @@ function Section({
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[9rem_1fr] items-start gap-2 border-b border-zinc-200 py-2 text-sm">
+    <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-start gap-2 border-b border-zinc-200 py-2 text-sm">
       <dt className="text-zinc-600">{label}:</dt>
-      <dd className="text-zinc-900">{children}</dd>
+      <dd className="min-w-0 break-words text-zinc-900">{children}</dd>
     </div>
   );
 }
@@ -175,22 +175,27 @@ function AttachmentList({
   return (
     <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200">
       {items.map((item) => (
-        <li key={item.id} className="flex items-center gap-3 px-3 py-2 text-sm">
+        <li key={item.id} className="flex items-center gap-3 px-3 py-2.5 text-sm">
           <FileTypeIcon fileName={item.name} />
-          <a
-            href={`/attachments/${item.id}`}
-            target="_blank"
-            rel="noopener"
-            className="min-w-0 flex-1 truncate text-brand-800 hover:underline"
-          >
-            {item.name}
-            <span className="sr-only"> ({fileTypeName(item.name)}, opens in a new tab)</span>
-          </a>
-          <span className="shrink-0 text-zinc-600">{formatBytes(item.size)}</span>
-          <span className="hidden shrink-0 text-zinc-600 md:inline">
-            <UserTag person={tagOf(item.uploader)} /> ·{' '}
-            <time dateTime={item.uploadedAt.toISOString()}>{formatDateTime(item.uploadedAt)}</time>
-          </span>
+          <div className="min-w-0 flex-1">
+            <a
+              href={`/attachments/${item.id}`}
+              target="_blank"
+              rel="noopener"
+              title={item.name}
+              className="block truncate font-medium text-brand-800 hover:underline"
+            >
+              {item.name}
+              <span className="sr-only"> ({fileTypeName(item.name)}, opens in a new tab)</span>
+            </a>
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-zinc-600">
+              <span className="tabular-nums">{formatBytes(item.size)}</span>
+              <span aria-hidden="true">·</span>
+              <UserTag person={tagOf(item.uploader)} />
+              <span aria-hidden="true">·</span>
+              <time dateTime={item.uploadedAt.toISOString()}>{formatDateTime(item.uploadedAt)}</time>
+            </p>
+          </div>
           {canDeleteAttachment(user, { uploaderId: item.uploader?.id ?? '' }) && (
             <AttachmentRemove action={deleteAttachment.bind(null, taskCode, item.id)} name={item.name} />
           )}
@@ -430,13 +435,14 @@ export async function TaskDetail({ code, variant }: { code: Promise<string>; var
       )}
 
       <div className={`mt-2 grid grid-cols-1 gap-x-10 ${panel ? '' : 'lg:grid-cols-[minmax(0,1fr)_20rem]'}`}>
-        <div>
+        <div className="@container min-w-0">
           <Section level={sectionLevel} title="Details">
             <dl
               className={`grid grid-cols-1 border-t border-zinc-200 ${
                 panel
                   ? ''
-                  : 'md:grid-cols-2 md:[&>*:nth-child(even)]:border-l md:[&>*:nth-child(even)]:pl-6 md:[&>*:nth-child(odd)]:pr-6'
+                  : // Two columns only when this column itself is wide enough (not the screen), so values never get squeezed.
+                    '@3xl:grid-cols-2 @3xl:[&>*:nth-child(even)]:border-l @3xl:[&>*:nth-child(even)]:pl-6 @3xl:[&>*:nth-child(odd)]:pr-6'
               }`}
             >
               <Field label="Type">
