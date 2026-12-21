@@ -1,6 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { startSessionFromAuthx } from '@/lib/auth/session';
 
+/** Set when this browser starts a sign-in; lets it reuse the token AuthX hands back (see startSessionFromAuthx). */
+const SIGN_IN_COOKIE = 'cadence_sign_in';
+const SIGN_IN_COOKIE_SECONDS = 10 * 60;
+
 /**
  * AuthX sign-in, the only way into the app. AuthX proves who the person is (their EmpId); their access and
  * role come from our own database (PMP.users), never from the token.
@@ -13,24 +17,18 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const token = url.searchParams.get('token');
 
   if (token) {
-    const result = await startSessionFromAuthx(token);
+    const result = await startSessionFromAuthx(token, request.cookies.get(SIGN_IN_COOKIE)?.value === '1');
     if (result === 'ok') {
       // 303 so the browser replaces the token URL; no-store and no-referrer keep the token out of caches and
       // out of the Referer header sent to the next page.
       const done = NextResponse.redirect(new URL('/', url.origin), 303);
       done.headers.set('Cache-Control', 'no-store');
       done.headers.set('Referrer-Policy', 'no-referrer');
+      done.cookies.delete(SIGN_IN_COOKIE);
       return done;
     }
-    if (result === 'invalid_token') {
-      return page(
-        'Sign-in failed',
-        "We couldn't confirm your AuthX sign-in",
-        '<p style="color:#52525b">The sign-in token was expired or could not be verified. Try signing in again.</p><p><a href="/login" style="color:#3457c8">Sign in again</a></p>',
-        401,
-      );
-    }
-    return denied();
+    // Refused: show why on the branded sign-in page (/login?error=…), with the token gone from the URL.
+    return refused(url.origin, result === 'invalid_token' ? 'sign_in_failed' : 'no_access');
   }
   const loginUrl = process.env.AUTHX_LOGIN_URL;
   if (!loginUrl) {
@@ -39,33 +37,22 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const target = new URL(loginUrl);
   target.searchParams.set('redirect_uri', url.origin);
   target.searchParams.set('app', 'Project Hub');
-  return NextResponse.redirect(target);
-}
-
-function denied(): NextResponse {
-  return page(
-    'No access',
-    "You don't have access to Cadence",
-    '<p style="color:#52525b">Your AuthX sign-in worked, but you have no access to Cadence, or your account is not active. Ask a Cadence admin to give you access.</p>',
-    403,
-  );
-}
-
-/** A small static page; body is trusted markup written in this file only. */
-function page(title: string, heading: string, body: string, status: number): NextResponse {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title} · Cadence</title>
-<meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#f4f4f5">
-<main style="max-width:24rem;background:#fff;border:1px solid #e4e4e7;border-radius:8px;padding:2rem">
-<h1 style="font-size:1.25rem;margin:0 0 .5rem">${heading}</h1>
-${body}
-</main></body></html>`;
-  return new NextResponse(html, {
-    status,
-    headers: {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store',
-      'Referrer-Policy': 'no-referrer',
-    },
+  const start = NextResponse.redirect(target);
+  // Lax: sent back to us on the top-level redirect from AuthX, never on cross-site requests from other pages.
+  start.cookies.set(SIGN_IN_COOKIE, '1', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: url.protocol === 'https:',
+    path: '/login',
+    maxAge: SIGN_IN_COOKIE_SECONDS,
   });
+  return start;
+}
+
+/** Back to /login with the reason; the login page explains it. 303, no-store and no-referrer, as for success. */
+function refused(origin: string, reason: 'sign_in_failed' | 'no_access'): NextResponse {
+  const response = NextResponse.redirect(new URL(`/login?error=${reason}`, origin), 303);
+  response.headers.set('Cache-Control', 'no-store');
+  response.headers.set('Referrer-Policy', 'no-referrer');
+  return response;
 }

@@ -1,4 +1,4 @@
-import type { UserRole } from '@/lib/auth/roles';
+import type { AccessLevel, UserRole } from '@/lib/auth/roles';
 
 /** Cadence's project code in AuthX. Access entries look like "AAP-SPM-MGR". */
 const DEFAULT_PROJECT_CODE = 'AAP-SPM';
@@ -17,6 +17,15 @@ export const ROLE_BY_ACCESS: Record<string, UserRole> = {
   USER: 'employee',
 };
 const RANK: Record<UserRole, number> = { manager: 3, scrum_master: 2, team_lead: 1, employee: 0 };
+
+/** The highest access level the user's AuthX codes give (ADMIN → admin), or null with no Cadence code. */
+export function levelFromAccess(access: readonly string[] | null | undefined): AccessLevel | null {
+  const prefix = `${authxProjectCode()}-`;
+  if ((access ?? []).includes(`${prefix}ADMIN`)) {
+    return 'admin';
+  }
+  return roleFromAccess(access);
+}
 
 /** The highest platform role the user's Cadence access grants, or null when they have no access to this app. */
 export function roleFromAccess(access: readonly string[] | null | undefined): UserRole | null {

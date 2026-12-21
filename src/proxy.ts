@@ -8,6 +8,22 @@ const SESSION_COOKIE_NAME = 'pmp_session';
  * The real check (session row + active user) happens in requireUser() on the server.
  */
 export function proxy(request: NextRequest) {
+  const { pathname, searchParams } = request.nextUrl;
+  if (pathname === '/login') {
+    // AuthX sends people back to /login?token=…. Hand the token to the AuthX route with one real HTTP redirect,
+    // before the page renders: a redirect from inside the streamed login page reaches the browser as a
+    // client-side redirect that can fire twice, and the second request finds the one-time token already used.
+    const token = searchParams.get('token');
+    if (!token) {
+      return NextResponse.next();
+    }
+    const target = new URL('/login/authx', request.url);
+    target.searchParams.set('token', token);
+    const response = NextResponse.redirect(target, 303);
+    response.headers.set('Cache-Control', 'no-store');
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    return response;
+  }
   if (!request.cookies.has(SESSION_COOKIE_NAME)) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
@@ -15,6 +31,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except the login page, the scheduled job (checks CRON_SECRET when set), Next internals and static files.
-  matcher: ['/((?!login|api/cron|_next/static|_next/image|favicon\\.ico|.*\\.(?:svg|png|jpg|ico)$).*)'],
+  // /login (only to forward an AuthX token), and everything except the login pages, the scheduled job (checks CRON_SECRET when set), Next internals and static files.
+  matcher: ['/login', '/((?!login|api/cron|_next/static|_next/image|favicon\\.ico|.*\\.(?:svg|png|jpg|ico)$).*)'],
 };

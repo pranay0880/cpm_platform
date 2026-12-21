@@ -14,6 +14,23 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   employee: 'Employee',
 };
 
+/**
+ * Access levels an Admin gives on the Access page. Admin is a Manager who can also manage access;
+ * every other level is the role of the same name. Plain data so the UI and scripts share it.
+ */
+export const ACCESS_LEVELS = ['admin', 'manager', 'scrum_master', 'team_lead', 'employee'] as const;
+export type AccessLevel = (typeof ACCESS_LEVELS)[number];
+
+export const ACCESS_LEVEL_LABELS: Record<AccessLevel, string> = {
+  admin: 'Admin',
+  ...ROLE_LABELS,
+};
+
+/** The role an access level works as (Admin works as a Manager). */
+export function roleOfLevel(level: AccessLevel): UserRole {
+  return level === 'admin' ? 'manager' : level;
+}
+
 /** Holds a random session token; its hash is in the sessions collection. */
 export const SESSION_COOKIE_NAME = 'pmp_session';
 export const SESSION_TTL_HOURS = 12;

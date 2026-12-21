@@ -42,6 +42,7 @@ const ICONS = {
   approvals: icon('M3 8.5 6 11.5 13 4.5M3 14h10'),
   calendar: icon('M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2.5v3M10.5 2.5v3'),
   credits: icon('M8 2l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.2 4.4 13.1l.7-4L2.2 6.3l4-.6z'),
+  access: icon('M8 1.8 2.8 4v3.6c0 3.1 2.2 5.6 5.2 6.6 3-1 5.2-3.5 5.2-6.6V4zM5.8 8l1.6 1.6L10.4 6.6'),
 };
 
 /**
@@ -94,6 +95,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     Credits
                   </SideLink>
                 </li>
+                <AccessLink />
               </ul>
             </Suspense>
           </nav>
@@ -113,6 +115,21 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </div>
     </SidebarProvider>
+  );
+}
+
+/** Access page: Admins change it, Managers can look. */
+async function AccessLink() {
+  const user = await requireUser();
+  if (!user.isAdmin && user.role !== 'manager') {
+    return null;
+  }
+  return (
+    <li>
+      <SideLink href="/access" icon={ICONS.access}>
+        Access
+      </SideLink>
+    </li>
   );
 }
 
@@ -204,7 +221,10 @@ function ProjectIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0">
       <rect width="16" height="16" rx="3" fill="#5b4ce0" />
-      <path d="M3.5 5.2c0-.4.3-.7.7-.7h2.4l1.1 1.2h4.1c.4 0 .7.3.7.7v4.9c0 .4-.3.7-.7.7H4.2c-.4 0-.7-.3-.7-.7z" fill="#fff" />
+      <path
+        d="M3.5 5.2c0-.4.3-.7.7-.7h2.4l1.1 1.2h4.1c.4 0 .7.3.7.7v4.9c0 .4-.3.7-.7.7H4.2c-.4 0-.7-.3-.7-.7z"
+        fill="#fff"
+      />
     </svg>
   );
 }

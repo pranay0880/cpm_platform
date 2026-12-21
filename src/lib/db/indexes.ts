@@ -69,6 +69,10 @@ export const INDEXES: readonly IndexDefinition[] = [
   { collection: COLLECTIONS.activity, key: { projectId: 1, action: 1, at: 1 } },
   { collection: COLLECTIONS.activity, key: { actorId: 1, at: -1 } },
 
+  // Access history, newest first, overall and per person.
+  { collection: COLLECTIONS.accessHistory, key: { at: -1 } },
+  { collection: COLLECTIONS.accessHistory, key: { empId: 1, at: -1 } },
+
   // Credits: one award per event; leaderboards by period and project; a person's history; reopen take-back.
   { collection: COLLECTIONS.credits, key: { sourceKey: 1 }, options: { unique: true } },
   { collection: COLLECTIONS.credits, key: { at: -1, projectId: 1 } },

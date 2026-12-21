@@ -36,7 +36,7 @@ transactions, which a standalone server doesn't support).
 
    Select **Continue with AuthX** and sign in with your AAPMOR account. AuthX only confirms who you are:
    you get in if the `users` collection in our own database (`MONGODB_URI`) lists you as active with a
-   Cadence (`AAP-SPM-*`) access code, and your role comes from that code (see docs/implementation.md §7).
+   Cadence (`AAP-SPM-*`) access code, or access given by an Admin on the Access page (see docs/implementation.md §7 and §8.15).
 
 ## Commands
 

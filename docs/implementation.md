@@ -209,7 +209,9 @@ their own services.
 |---|---|---|
 | AuthX sign-in | `app/login/page.tsx`, `app/login/authx/route.ts`, `lib/authx/token.ts` | The only way in. "Continue with AuthX" goes to `AUTHX_LOGIN_URL?redirect_uri=…`; AuthX returns to `/login?token=<JWT>`, which hands it to the route. The token's format, `exp` and `nbf` are checked, but **not its signature**: AuthX doesn't share its signing key, so `AUTHX_JWT_SECRET` was removed (2026-12-20). **Only the EmpId is taken from the token**: access and role are read from our own `users` collection (next rows). The session lasts until the token's `exp`. |
 | Sessions | `lib/auth/session.ts` | A random token in the HttpOnly cookie `pmp_session`; only its SHA-256 is stored. Lifetime is 12 hours. Every request re-reads the person, so a role change or lost access applies on the next page load. |
-| "Active user" | `lib/authx/directory.ts` | `Active != false`, an `Access` entry matching `^AAP-SPM-`, and an empty `lastWorkingDate`. |
+| "Active user" | `lib/authx/directory.ts` | `Active != false` and an empty `lastWorkingDate` (AuthX), plus Cadence access (next row). |
+| Sign-in token reuse | `lib/auth/session.ts` (`startSessionFromAuthx`), `app/login/authx/route.ts` | AuthX hands back the same token for its whole session. A token's first use always signs in; a reuse only when this browser pressed Sign in in Cadence in the last 10 minutes (`cadence_sign_in` cookie, HttpOnly, Lax, path `/login`). A token pasted from history, a log or a link is refused. `/login?token=` is forwarded to `/login/authx` by the proxy with one HTTP 303. |
+| Access level | `lib/authx/directory.ts` (`effectiveLevel`), `lib/services/access.ts` | What an Admin set on the **Access** page (`access` collection, `_id` = EmpId; `none` = removed) wins. With no `access` document, the AuthX code decides (row below). Levels: Admin, Manager, Scrum Master, Team Lead, Employee; Admin works as a Manager who can also manage Admins (`isAdmin`, `canManageAdmins`); Managers manage every other level. Re-importing AuthX users never undoes Access-page changes. |
 | Roles | `lib/authx/roles.ts` | `AAP-SPM-ADMIN` and `-MGR` → Manager, `-SM` → Scrum Master, `-LEAD` → Team Lead, `-USER` → Employee. With several codes, the highest wins. The prefix comes from `AUTHX_PROJECT_CODE` (default `AAP-SPM`). |
 | Permissions | `lib/auth/permissions.ts` | One pure function per action (`canEditTask`, `canMoveToDone`, `canManageReleases`, `canApprove`…). Project-scoped rights go through `runsProject(user, project)`: true for a Manager, or for a Scrum Master listed in `project.scrumMasterIds`. The UI hides controls, and **the server action checks again**. |
 
@@ -332,6 +334,14 @@ their own services.
 - **Avatars:** 20 original SVG presets (5 boys, 5 girls, 5 animals, 5 flowers; `lib/avatars/presets.ts`), or an uploaded photo in GridFS `avatars` (up to 1 MB). Stored in `userSettings`.
 - **Attachments:** GridFS `attachments`, up to 4 MB each and 10 per ticket. Images, PDF, text, CSV, JSON, ZIP and Office files are allowed; SVG and HTML are refused (`lib/attachments/rules.ts`). Files are streamed by `/attachments/[id]`.
 
+### 8.15 Access (`/access`)
+
+- **Who:** Admins and Managers change access (`canManageAccess`). Only Admins give, change or remove **Admin** access (`canManageAdmins`), so a Manager can't make themselves Admin: Managers don't see Admin in the level lists, and Admin rows are read-only for them. Anyone else gets a 404.
+- **Lists** every active person in the AuthX list (`PMP.users`), split into **Has access** and **No access**, with search (name, email, EmpId, job title) and level filters. Each row says whether the level was set in Cadence (by whom, when) or still comes from the AuthX code.
+- **Changes:** pick a level to change it; **Give access** for someone without; **Remove** takes it away. Removing access, making someone Admin, and changing your own access ask first (`ConfirmDialog`). The last Admin can't be removed or demoted. Each change and its `accessHistory` row are saved in one transaction; **Recent changes** lists the latest 15.
+- **Takes effect** on the person's next request: `getSessionUser` re-reads access every time, and someone whose access is removed is signed out.
+- **First Admin:** not needed for day-to-day access (Managers can do it). To have an Admin at all, run `node --env-file=.env.local --experimental-strip-types scripts/grant-admin.mts <EmpId>` once. Giving `AAP-SPM-ADMIN` in AuthX works too.
+
 ### 8.14 Calendar (`/calendar`)
 - **Data** (`services/calendar.ts`): ticket due dates, sprint start and end dates, release target dates and project deadlines between the first and last day shown. **My work** (default) shows tickets assigned to you plus the sprints, releases and deadlines of projects where you have work or are a Scrum Master; **Everyone** shows all. A project filter narrows either. Archived projects are left out.
 - **Page** (`app/(app)/calendar/page.tsx`): a Monday-first month grid (tablet and up) with up to 3 items per day and "+ n more"; an agenda list of dated days on phones. Previous / Today / Next; state is in the URL (`month`, `scope`, `project`).
@@ -379,7 +389,8 @@ Every variable is documented in `.env.example`, and the Vercel values are in `do
 |---|---|
 | `npm run dev` / `npm run build` / `npm start` | Next.js, with webpack |
 | `npm run typecheck`, `npm run lint` | `tsc --noEmit`, `eslint` |
-| `node --env-file=.env.local scripts/import-authx-users.mts <export.json>` | **Deletes all `users`**, inserts an AuthX export, and indexes `EmpId`. Roles added by hand in PMP.users are lost unless AuthX has them too. |
+| `node --env-file=.env.local scripts/import-authx-users.mts <export.json>` | **Deletes all `users`**, inserts an AuthX export, and indexes `EmpId`. Roles added by hand in PMP.users are lost unless AuthX has them too. Access set on the Access page is kept (it lives in `access`). |
+| `node --env-file=.env.local --experimental-strip-types scripts/grant-admin.mts <EmpId>` | Makes someone a Cadence Admin (the first Admin, or if every Admin left). Records it in `accessHistory`. |
 | `npm run db:indexes` | Creates every index in `src/lib/db/indexes.ts` and lists any that fail |
 | `npm run migrate:task-keys` | One-off migration to `P<n>-<serial>` keys (already applied) |
 | `npm run seed:release` | Demo release and sprint data |

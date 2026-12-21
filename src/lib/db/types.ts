@@ -1,3 +1,4 @@
+import type { AccessLevel } from '@/lib/auth/roles';
 import type { ObjectId } from 'mongodb';
 import type { ProjectTemplate, StatusCategory, TaskPriority, TaskType } from '@/lib/tasks/constants';
 import type { CreditRuleId } from '@/lib/credits/rules';
@@ -350,4 +351,29 @@ export interface LeaveDoc {
   note?: string;
   createdBy: PersonId;
   createdAt: Date;
+}
+
+/**
+ * Someone's Cadence access, set by an Admin on the Access page. _id is the EmpId. 'none' means access was
+ * removed in Cadence, even if their AuthX codes say otherwise. People without a document fall back to their
+ * AuthX AAP-SPM-* code. Whether they are still employed (active) always comes from AuthX.
+ */
+export interface AccessDoc {
+  _id: string;
+  level: AccessLevel | 'none';
+  updatedAt: Date;
+  updatedBy: string;
+  updatedByName: string;
+}
+
+/** One access change, kept for the Access page's history. */
+export interface AccessHistoryDoc {
+  _id: ObjectId;
+  empId: string;
+  /** null: had no access. */
+  from: AccessLevel | null;
+  to: AccessLevel | null;
+  by: string;
+  byName: string;
+  at: Date;
 }

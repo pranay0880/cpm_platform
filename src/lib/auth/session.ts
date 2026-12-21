@@ -15,6 +15,8 @@ export interface SessionUser {
   name: string;
   email: string;
   role: UserRole;
+  /** May manage Cadence access (the Access page). Admins also have every Manager right. */
+  isAdmin: boolean;
   avatar: string | null;
 }
 
@@ -56,9 +58,7 @@ let usedTokenIndexReady = false;
  * SHA-256 is stored, and MongoDB drops the record once the token has expired.
  */
 async function claimAuthxToken(token: string, empId: string, expiresAt: Date): Promise<boolean> {
-  const used = (await getDb()).collection<{ _id: string; empId: string; expiresAt: Date }>(
-    COLLECTIONS.authxUsedTokens,
-  );
+  const used = (await getDb()).collection<{ _id: string; empId: string; expiresAt: Date }>(COLLECTIONS.authxUsedTokens);
   if (!usedTokenIndexReady) {
     await used.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
     usedTokenIndexReady = true;
@@ -78,7 +78,11 @@ async function claimAuthxToken(token: string, empId: string, expiresAt: Date): P
  * AuthX mode: checks the token from the AuthX redirect, then starts a session that ends with the token.
  * Says why when it refuses.
  */
-export async function startSessionFromAuthx(token: string): Promise<'ok' | 'invalid_token' | 'no_access'> {
+export async function startSessionFromAuthx(
+  token: string,
+  /** This browser just pressed Sign in in Cadence (the short-lived sign-in cookie is present). */
+  startedHere: boolean,
+): Promise<'ok' | 'invalid_token' | 'no_access'> {
   await io();
   const claims = verifyAuthxToken(token, Math.floor(Date.now() / MS_PER_SECOND));
   if (!claims) {
@@ -87,8 +91,12 @@ export async function startSessionFromAuthx(token: string): Promise<'ok' | 'inva
   if (!(await getActiveAppUser(claims.EmpId))) {
     return 'no_access';
   }
-  if (!(await claimAuthxToken(token, claims.EmpId, new Date(claims.exp * MS_PER_SECOND)))) {
-    console.warn('[authx] sign-in token refused: already used');
+  // AuthX hands back the same token for its whole session, so signing in again (after signing out, or after a
+  // lost cookie) brings a token Cadence has seen. A first use is always fine; a reuse only when this browser
+  // started the sign-in itself, so a token pasted from history, a log or a shared link still can't start a session.
+  const firstUse = await claimAuthxToken(token, claims.EmpId, new Date(claims.exp * MS_PER_SECOND));
+  if (!firstUse && !startedHere) {
+    console.warn('[authx] sign-in token refused: already used, and sign-in was not started from this browser');
     return 'invalid_token';
   }
   await createSession(claims.EmpId, new Date(claims.exp * MS_PER_SECOND));
@@ -117,7 +125,14 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   if (!person) {
     return null;
   }
-  return { id: person.id, name: person.name, email: person.email, role: person.role, avatar: person.avatar };
+  return {
+    id: person.id,
+    name: person.name,
+    email: person.email,
+    role: person.role,
+    isAdmin: person.isAdmin,
+    avatar: person.avatar,
+  };
 }
 
 export async function deleteCurrentSession(): Promise<void> {

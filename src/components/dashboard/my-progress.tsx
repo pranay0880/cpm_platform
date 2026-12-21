@@ -33,16 +33,16 @@ export async function MyProgress() {
     );
   }
 
-  // Both cards share one row; the progress card sets the height and the activity log scrolls inside the rest.
+  // display: contents lets the masonry grid place each card on its own, so neither leaves a gap under a shorter one.
   return (
-    <div className="grid grid-cols-1 gap-6 lg:col-span-2 lg:grid-cols-2">
+    <div className="contents">
       <Panel id="my-progress" title="My progress (last 30 days)">
         <div className="px-5 pb-5 pt-1">
           <ProgressSummary progress={profile.progress} whose="your" />
         </div>
       </Panel>
-      <Panel id="my-activity" title="My activity" className="flex flex-col" bodyClassName="relative flex-1 lg:min-h-0">
-        <div className="max-h-[32rem] overflow-y-auto lg:absolute lg:inset-0 lg:max-h-none">{activityLog}</div>
+      <Panel id="my-activity" title="My activity">
+        <div className="max-h-[32rem] overflow-y-auto pt-1">{activityLog}</div>
       </Panel>
     </div>
   );

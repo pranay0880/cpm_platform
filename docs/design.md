@@ -50,6 +50,8 @@ There are four roles. **There is no separate Super Admin: Manager is the top rol
 > **As built:** `runsProject(user, project)` in `src/lib/auth/permissions.ts` is true for a Manager, or for a Scrum Master listed in `projects.scrumMasterIds` who still holds the role. `canManageReleases`, `canMoveToDone`, `canRunPoker` and `canManageTeamsChannel` all go through it. Losing `AAP-SPM-SM` in AuthX removes the rights at once, even while the id is still listed. Changes to the list are recorded in the activity log (`project.scrum_masters_changed`). A project with no Scrum Master is run by Managers only.
 >
 > **Roles come from AuthX access codes:** `AAP-SPM-ADMIN` and `AAP-SPM-MGR` → Manager, `AAP-SPM-SM` → Scrum Master, `AAP-SPM-LEAD` → Team Lead, `AAP-SPM-USER` → Employee. The prefix is `AUTHX_PROJECT_CODE` (default `AAP-SPM`). A user with several codes gets the highest role, and a user with none can't sign in (`src/lib/authx/roles.ts`).
+>
+> **Access page (2026-12-21):** Admins now manage access in Cadence itself (`/access`). What they set is stored in Cadence (`access` collection) and overrides the AuthX code; people Cadence has no record for still get their role from the AuthX code. AuthX still decides who exists and is employed. Managers give, change and remove access; *Admin* is a Manager who can also give or remove Admin access.
 
 **Safeguards, since Manager is the only top role:**
 - The system refuses to demote or deactivate the **last active Manager**, so nobody can lock the organization out.

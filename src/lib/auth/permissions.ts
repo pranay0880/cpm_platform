@@ -151,6 +151,16 @@ export function canEditCreditRules(user: SessionUser): boolean {
   return user.role === 'manager';
 }
 
+/** Give, change or remove Cadence access (the Access page): Admins and Managers. */
+export function canManageAccess(user: SessionUser): boolean {
+  return user.isAdmin || user.role === 'manager';
+}
+
+/** Give, change or remove Admin access: Admins only, so a Manager can't make themselves Admin. */
+export function canManageAdmins(user: SessionUser): boolean {
+  return user.isAdmin;
+}
+
 /** Remove someone's leave: the person on leave, whoever added it, or a Manager. (Anyone can add leave.) */
 export function canRemoveLeave(user: SessionUser, leave: { personId: string; createdById: string }): boolean {
   return user.role === 'manager' || user.id === leave.personId || user.id === leave.createdById;

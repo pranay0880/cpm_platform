@@ -2,9 +2,10 @@ import 'server-only';
 import type { Filter } from 'mongodb';
 import { getDb } from '@/lib/db/mongo';
 import { COLLECTIONS } from '@/lib/db/collections';
-import type { UserSettingsDoc } from '@/lib/db/types';
-import type { UserRole } from '@/lib/auth/roles';
-import { authxProjectCode, roleFromAccess } from '@/lib/authx/roles';
+import { cache } from 'react';
+import type { AccessDoc, UserSettingsDoc } from '@/lib/db/types';
+import { roleOfLevel, type AccessLevel, type UserRole } from '@/lib/auth/roles';
+import { authxProjectCode, levelFromAccess } from '@/lib/authx/roles';
 
 /**
  * A user in AuthX's format, read from PMP.users (imported from AuthX_Prod.users). Field names and
@@ -43,6 +44,10 @@ export interface Person {
   name: string;
   email: string;
   role: UserRole;
+  /** Cadence access level, or null when they have none (former users on old tickets). */
+  level: AccessLevel | null;
+  /** May manage access (the Access page). */
+  isAdmin: boolean;
   jobTitle: string | null;
   team: string | null;
   managerName: string | null;
@@ -65,13 +70,46 @@ const PERSON_PROJECTION = {
   lastWorkingDate: 1,
 } as const;
 
-/** Only people AuthX lists as active and who have some Cadence access can use this app. */
-function appUserFilter(): Filter<AuthxUserDoc> {
+type Grants = Map<string, AccessDoc['level']>;
+
+/** Access set in Cadence on the Access page, by EmpId. A small collection, read once per request. */
+export const cadenceGrants = cache(async (): Promise<Grants> => {
+  const docs = await (
+    await getDb()
+  )
+    .collection<AccessDoc>(COLLECTIONS.access)
+    .find({}, { projection: { level: 1 } })
+    .toArray();
+  return new Map(docs.map((doc) => [doc._id, doc.level]));
+});
+
+/** Someone's Cadence access: what an Admin set in Cadence, otherwise their AuthX AAP-SPM-* code. */
+export function effectiveLevel(user: Pick<AuthxUserDoc, 'EmpId' | 'Access'>, grants: Grants): AccessLevel | null {
+  const granted = grants.get(user.EmpId);
+  if (granted !== undefined) {
+    return granted === 'none' ? null : granted;
+  }
+  return levelFromAccess(user.Access);
+}
+
+/** Still employed, per AuthX. */
+export function activeFilter(): Filter<AuthxUserDoc> {
   return {
     Active: { $ne: false },
-    Access: { $regex: `^${escapeRegex(authxProjectCode())}-` },
     // `null` also matches a missing field.
     lastWorkingDate: { $in: ['', null] },
+  };
+}
+
+/**
+ * Candidates for app users: active, and with an AuthX Cadence code or access given in Cadence. Results still
+ * go through `effectiveLevel`, which drops people whose access was removed in Cadence.
+ */
+function appUserFilter(grants: Grants): Filter<AuthxUserDoc> {
+  const granted = [...grants].flatMap(([id, level]) => (level === 'none' ? [] : [id]));
+  return {
+    ...activeFilter(),
+    $or: [{ Access: { $regex: `^${escapeRegex(authxProjectCode())}-` } }, { EmpId: { $in: granted } }],
   };
 }
 
@@ -101,13 +139,15 @@ async function avatarsFor(empIds: string[]): Promise<Map<string, string | null>>
   return new Map(settings.map((row) => [row._id, row.avatar ?? null]));
 }
 
-function toPerson(user: AuthxUserDoc, avatar: string | null): Person {
+function toPerson(user: AuthxUserDoc, avatar: string | null, level: AccessLevel | null): Person {
   return {
     id: user.EmpId,
     name: displayName(user),
     email: user.Email.toLowerCase(),
     // People who lost Cadence access still show on old tickets, as employees.
-    role: roleFromAccess(user.Access) ?? 'employee',
+    role: level ? roleOfLevel(level) : 'employee',
+    level,
+    isAdmin: level === 'admin',
     jobTitle: user.JobTitle || null,
     team: user.team || user.SpaceName || null,
     managerName: user.managerName || null,
@@ -116,8 +156,14 @@ function toPerson(user: AuthxUserDoc, avatar: string | null): Person {
 }
 
 async function withAvatars(users: AuthxUserDoc[]): Promise<Person[]> {
-  const avatars = await avatarsFor(users.map((user) => user.EmpId));
-  return users.map((user) => toPerson(user, avatars.get(user.EmpId) ?? null));
+  const [avatars, grants] = await Promise.all([avatarsFor(users.map((user) => user.EmpId)), cadenceGrants()]);
+  return users.map((user) => toPerson(user, avatars.get(user.EmpId) ?? null, effectiveLevel(user, grants)));
+}
+
+/** Only the people who really have Cadence access (drops access removed in Cadence). */
+async function appUsersOnly(users: AuthxUserDoc[]): Promise<AuthxUserDoc[]> {
+  const grants = await cadenceGrants();
+  return users.filter((user) => effectiveLevel(user, grants) !== null);
 }
 
 /** People by EmpId, including former users, so old tickets still show names. */
@@ -138,8 +184,9 @@ export async function getPerson(empId: string): Promise<Person | null> {
 export async function getActiveAppUser(empId: string): Promise<Person | null> {
   const user = await (
     await authxUsers()
-  ).findOne({ EmpId: empId, ...appUserFilter() }, { projection: PERSON_PROJECTION });
-  return user ? (await withAvatars([user]))[0] : null;
+  ).findOne({ EmpId: empId, ...appUserFilter(await cadenceGrants()) }, { projection: PERSON_PROJECTION });
+  const [person] = user ? await withAvatars(await appUsersOnly([user])) : [];
+  return person ?? null;
 }
 
 /** Sign-in lookup by email (case-insensitive), only for active users with Cadence access. */
@@ -147,13 +194,14 @@ export async function findActiveAppUserByEmail(email: string): Promise<Person | 
   const pattern = new RegExp(`^${escapeRegex(email.trim())}$`, 'i');
   const user = await (
     await authxUsers()
-  ).findOne({ Email: pattern, ...appUserFilter() }, { projection: PERSON_PROJECTION });
-  return user ? (await withAvatars([user]))[0] : null;
+  ).findOne({ Email: pattern, ...appUserFilter(await cadenceGrants()) }, { projection: PERSON_PROJECTION });
+  const [person] = user ? await withAvatars(await appUsersOnly([user])) : [];
+  return person ?? null;
 }
 
 /** Is this EmpId someone who may be assigned work (active, with Cadence access)? */
 export async function isActiveAppUser(empId: string): Promise<boolean> {
-  return (await (await authxUsers()).countDocuments({ EmpId: empId, ...appUserFilter() }, { limit: 1 })) > 0;
+  return (await getActiveAppUser(empId)) !== null;
 }
 
 /** Everyone who can use the app, by name. For assignee pickers. */
@@ -161,10 +209,10 @@ export async function listActivePeople(): Promise<Person[]> {
   const users = await (
     await authxUsers()
   )
-    .find(appUserFilter(), { projection: PERSON_PROJECTION })
+    .find(appUserFilter(await cadenceGrants()), { projection: PERSON_PROJECTION })
     .sort({ FullName: 1 })
     .toArray();
-  return withAvatars(users);
+  return withAvatars(await appUsersOnly(users));
 }
 
 /** Active app users whose name, email or EmpId contains `text` (case-insensitive). For search. */
@@ -174,13 +222,19 @@ export async function searchPeople(text: string, limit: number): Promise<Person[
     await authxUsers()
   )
     .find(
-      { $and: [appUserFilter(), { $or: [{ FullName: pattern }, { Email: pattern }, { EmpId: pattern }] }] },
+      {
+        $and: [
+          appUserFilter(await cadenceGrants()),
+          { $or: [{ FullName: pattern }, { Email: pattern }, { EmpId: pattern }] },
+        ],
+      },
       { projection: PERSON_PROJECTION },
     )
     .sort({ FullName: 1 })
-    .limit(limit)
+    // A little extra, in case some had access removed in Cadence.
+    .limit(limit * 2)
     .toArray();
-  return withAvatars(users);
+  return withAvatars((await appUsersOnly(users)).slice(0, limit));
 }
 
 /** The given EmpIds that are active app users (others are skipped, e.g. for notifications). */
@@ -192,8 +246,10 @@ export async function activeAppUserIds(empIds: Iterable<string>): Promise<Set<st
   const users = await (
     await authxUsers()
   )
-    .find({ EmpId: { $in: ids }, ...appUserFilter() }, { projection: { _id: 0, EmpId: 1 } })
+    .find(
+      { EmpId: { $in: ids }, ...appUserFilter(await cadenceGrants()) },
+      { projection: { _id: 0, EmpId: 1, Access: 1 } },
+    )
     .toArray();
-  return new Set(users.map((user) => user.EmpId));
+  return new Set((await appUsersOnly(users)).map((user) => user.EmpId));
 }
-

@@ -48,6 +48,9 @@ async function SignInCard({ searchParams }: PageProps<'/login'>) {
     redirect(`/login/authx?${new URLSearchParams({ token })}`);
   }
   const signedOut = params.signed_out !== undefined;
+  if (params.error === 'no_access' || params.error === 'sign_in_failed') {
+    return <RefusedCard reason={params.error} />;
+  }
   return (
     <div className="card w-full max-w-md p-8 sm:p-10">
       <div className="lg:hidden">
@@ -101,6 +104,95 @@ async function SignInCard({ searchParams }: PageProps<'/login'>) {
         No access yet? Your Cadence admin gives access and sets your role (Manager, Scrum Master, Team Lead or
         Employee).
       </p>
+    </div>
+  );
+}
+
+const REFUSED = {
+  no_access: {
+    title: 'You don’t have access yet',
+    text: 'Your AuthX sign-in worked, but Cadence doesn’t have an active account for you. Access is given by a Cadence admin, who also sets your role.',
+    tone: 'bg-amber-50 text-amber-700 ring-amber-200',
+    icon: (
+      <>
+        <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+        <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+      </>
+    ),
+  },
+  sign_in_failed: {
+    title: 'We couldn’t finish signing you in',
+    text: 'The sign-in link from AuthX had expired or was already used. This usually happens after going back or refreshing; signing in again fixes it.',
+    tone: 'bg-red-50 text-red-700 ring-red-200',
+    icon: (
+      <>
+        <circle cx="8" cy="8" r="5.5" />
+        <path d="M8 5v3.5M8 11h.01" />
+      </>
+    ),
+  },
+} as const;
+
+/** Shown when AuthX sign-in worked but Cadence refused it: no access, or an expired / reused token. */
+function RefusedCard({ reason }: { reason: keyof typeof REFUSED }) {
+  const copy = REFUSED[reason];
+  return (
+    <div className="card w-full max-w-md p-8 sm:p-10">
+      <div className="lg:hidden">
+        <Logo />
+      </div>
+      <span
+        aria-hidden="true"
+        className={`mt-6 flex h-12 w-12 items-center justify-center rounded-2xl ring-1 lg:mt-0 ${copy.tone}`}
+      >
+        <svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          {copy.icon}
+        </svg>
+      </span>
+      <h1 className="mt-5 text-2xl font-semibold text-zinc-900">{copy.title}</h1>
+      <p className="mt-2 text-sm text-zinc-600">{copy.text}</p>
+
+      {reason === 'no_access' && (
+        <div className="mt-6 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4">
+          <p className="text-sm font-semibold text-zinc-900">What to do</p>
+          <ol className="mt-2 space-y-2 text-sm text-zinc-700">
+            {[
+              'Ask your manager or a Cadence admin to add you.',
+              'They choose your role: Manager, Scrum Master, Team Lead or Employee.',
+              'Once it’s done, sign in again. No new password is needed.',
+            ].map((step, index) => (
+              <li key={step} className="flex items-start gap-3">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-50 text-[11px] font-semibold text-brand-800">
+                  {index + 1}
+                </span>
+                <span>{step}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      {/* Plain links, not next/link: /login/authx leaves the app for AuthX. */}
+      <a
+        href="/login/authx"
+        className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-brand-700 px-4 py-3 text-sm font-semibold text-white shadow-[0_6px_16px_-6px_rgb(91_76_224/0.6)] hover:bg-brand-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-200"
+      >
+        Sign in again
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3.5 8h9M9 4.5 12.5 8 9 11.5" />
+        </svg>
+      </a>
+      <a
+        href="/login"
+        className="mt-2 flex w-full items-center justify-center rounded-xl px-4 py-2.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+      >
+        Back to the sign-in page
+      </a>
+      {reason === 'no_access' && (
+        <p className="mt-4 text-center text-xs text-zinc-500">
+          Signed in with the wrong AuthX account? Sign out of AuthX first, then sign in again.
+        </p>
+      )}
     </div>
   );
 }

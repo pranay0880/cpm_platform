@@ -142,9 +142,9 @@ export async function ScrumMasterPanels() {
 
   return (
     <>
-      {/* Sprint health and team load side by side, stretched to the same height. */}
-      <div className="grid grid-cols-1 gap-6 lg:col-span-2 lg:grid-cols-2">
-        <Panel id="sprint-health" title="Sprint health" className="h-full">
+      {/* display: contents lets the masonry grid place each card on its own, at its natural height. */}
+      <div className="contents">
+        <Panel id="sprint-health" title="Sprint health">
           <div className="px-5 pb-5">
             {data.sprints.length === 0 ? (
               <p className="py-2 text-sm text-zinc-700">No active sprints. Start one from a project’s Backlog.</p>
@@ -162,7 +162,7 @@ export async function ScrumMasterPanels() {
             )}
           </div>
         </Panel>
-        <Panel id="team-load" title="Team load in sprint" className="h-full">
+        <Panel id="team-load" title="Team load in sprint">
           {data.teamLoad.length === 0 ? (
             <p className="px-5 pb-5 text-sm text-zinc-700">No work in active sprints.</p>
           ) : (

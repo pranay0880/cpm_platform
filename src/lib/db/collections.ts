@@ -26,4 +26,8 @@ export const COLLECTIONS = {
   settings: 'settings',
   // Leave entered in Cadence, shown on the calendar (src/lib/services/leave.ts).
   leaves: 'leaves',
+  // Cadence access given on the Access page, one document per person (_id = EmpId). Overrides AuthX codes.
+  access: 'access',
+  // Every access change: who, from what, to what, by whom.
+  accessHistory: 'accessHistory',
 } as const;
