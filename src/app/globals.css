@@ -175,3 +175,8 @@ body {
     transform: none;
   }
 }
+
+/* While a modal dialog (search, confirmations) is open, the page behind it doesn't scroll. */
+:root:has(dialog[open]:modal) {
+  overflow: hidden;
+}

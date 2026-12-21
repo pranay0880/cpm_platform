@@ -71,6 +71,7 @@ export function SearchPalette() {
     dialog.current?.showModal();
     input.current?.select();
   };
+  const close = () => dialog.current?.close();
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -154,7 +155,21 @@ export function SearchPalette() {
       <dialog
         ref={dialog}
         aria-labelledby={titleId}
-        className="mx-auto mt-[12vh] w-[calc(100%-2rem)] max-w-xl rounded-2xl p-0 shadow-pop backdrop:bg-zinc-900/40"
+        // A click on the dimmed area lands on the <dialog> itself (its box is the panel; the rest is backdrop).
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            const box = event.currentTarget.getBoundingClientRect();
+            const inside =
+              event.clientX >= box.left &&
+              event.clientX <= box.right &&
+              event.clientY >= box.top &&
+              event.clientY <= box.bottom;
+            if (!inside) {
+              close();
+            }
+          }
+        }}
+        className="mx-auto mt-[12vh] w-[calc(100%-2rem)] max-w-xl overscroll-contain rounded-2xl p-0 shadow-pop backdrop:bg-zinc-900/40 backdrop:backdrop-blur-[1px]"
       >
         <h2 id={titleId} className="sr-only">
           Search
@@ -191,10 +206,20 @@ export function SearchPalette() {
             }}
             className="h-14 w-full bg-transparent text-base text-zinc-900 placeholder:text-zinc-500 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
           />
-          <kbd className="rounded-md border border-zinc-200 px-1.5 font-sans text-[11px] text-zinc-500">Esc</kbd>
+          <button
+            type="button"
+            onClick={close}
+            title="Close (Esc)"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+            <span className="sr-only">Close search</span>
+          </button>
         </div>
 
-        <div className="max-h-[60vh] overflow-y-auto p-2">
+        <div className="max-h-[60vh] overflow-y-auto overscroll-contain p-2">
           <div role="listbox" id={listId} aria-label="Results">
             {groups.map(({ group, entries }) => (
               <div key={group} role="group" aria-labelledby={`${listId}-${group}`} className="mb-1">
