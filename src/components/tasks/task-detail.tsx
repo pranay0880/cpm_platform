@@ -400,14 +400,18 @@ export async function TaskDetail({ code, variant }: { code: Promise<string>; var
       {task.approval && (
         <ApprovalSection
           approval={task.approval}
-          canDecide={canDecideApproval(user, task.project, task.approval.requestedBy ? { requestedBy: task.approval.requestedBy.id } : null)}
+          canDecide={canDecideApproval(
+            user,
+            task.project,
+            task.approval.requestedBy ? { requestedBy: task.approval.requestedBy.id } : null,
+          )}
           isApprover={runsProject(user, task.project)}
           approveAction={decideTaskApproval.bind(null, task.taskCode, 'approve')}
           rejectAction={decideTaskApproval.bind(null, task.taskCode, 'reject')}
         />
       )}
 
-      {task.type !== 'epic' && (
+      {task.type !== 'epic' && (task.blocked || task.status.category !== 'done') && (
         <BlockerPanel
           blocked={
             task.blocked

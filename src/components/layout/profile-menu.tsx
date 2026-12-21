@@ -7,10 +7,8 @@ import { Avatar } from '@/components/people/avatar';
 /** Avatar button at the right of the header: opens a menu with the person's details, profile link and Sign out. */
 export function ProfileMenu({
   user,
-  signOut,
 }: {
   user: { id: string; name: string; email: string; roleLabel: string; avatar: string | null };
-  signOut: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -77,7 +75,8 @@ export function ProfileMenu({
               </Link>
             </li>
             <li className="border-t border-zinc-200">
-              <form action={signOut}>
+              {/* A full page POST: the sign-out response clears this site's cookies, storage and cache. */}
+              <form action="/logout" method="post">
                 <button type="submit" className={itemClass}>
                   Sign out
                 </button>

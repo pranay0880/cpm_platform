@@ -75,6 +75,31 @@ async function claimAuthxToken(token: string, empId: string, expiresAt: Date): P
 }
 
 /**
+ * Local development only: the EmpId in DEV_SIGN_IN_AS, so 'npm run dev' skips AuthX. Null under next build/start
+ * and on Vercel, whatever the variable says.
+ */
+export function devSignInAs(): string | null {
+  if (process.env.NODE_ENV !== 'development' || process.env.VERCEL) {
+    return null;
+  }
+  return process.env.DEV_SIGN_IN_AS?.trim() || null;
+}
+
+/**
+ * Local development only: signs in as the EmpId picked on the sign-in page, or DEV_SIGN_IN_AS. The person still
+ * needs Cadence access.
+ */
+export async function startDevSession(pick?: string | null): Promise<'ok' | 'no_access'> {
+  const fallback = devSignInAs();
+  const empId = fallback ? pick?.trim() || fallback : null;
+  if (!empId || !(await getActiveAppUser(empId))) {
+    return 'no_access';
+  }
+  await createSession(empId);
+  return 'ok';
+}
+
+/**
  * AuthX mode: checks the token from the AuthX redirect, then starts a session that ends with the token.
  * Says why when it refuses.
  */

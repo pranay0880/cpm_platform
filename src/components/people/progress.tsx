@@ -12,18 +12,29 @@ export const items = (value: number) => `${value} ${value === 1 ? 'item' : 'item
 /** One KPI tile (StatTile): a label, a big number, and a smaller note beside it, with an optional icon. */
 export function Stat({
   label,
+  period,
   value,
   note,
   icon,
   tone,
 }: {
   label: ReactNode;
+  /** e.g. "30 days": a second, smaller line, so tiles keep the same height and their numbers line up. */
+  period?: string;
   value: number | string;
   note?: string;
   icon?: keyof typeof STAT_ICONS;
   tone?: StatTone;
 }) {
-  return <StatTile label={label} value={value} unit={note} icon={icon} tone={tone} />;
+  const title = period ? (
+    <span className="flex min-w-0 flex-col leading-tight">
+      <span className="truncate">{label}</span>
+      <span className="truncate text-[11px] font-normal text-zinc-500">Last {period}</span>
+    </span>
+  ) : (
+    label
+  );
+  return <StatTile label={title} value={value} unit={note} icon={icon} tone={tone} />;
 }
 
 /** Tiles for the last 30 days plus the line graph of points started and completed. */
@@ -35,21 +46,23 @@ export function ProgressSummary({ progress, whose }: { progress: MonthlyProgress
     <div>
       <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
         <Stat
-          label="Completed (30 days)"
+          label="Completed"
+          period="30 days"
           value={month.completedItems}
           note={pts(month.completedPoints)}
           icon="check"
           tone="brand"
         />
         <Stat
-          label="Started (30 days)"
+          label="Started"
+          period="30 days"
           value={month.startedItems}
           note={pts(month.startedPoints)}
           icon="play"
           tone="sky"
         />
-        <Stat label="Completed (7 days)" value={progress.lastWeekPoints} note="pts" icon="trend" tone="brand" />
-        <Stat label="Comments (30 days)" value={month.comments} icon="bubble" />
+        <Stat label="Completed" period="7 days" value={progress.lastWeekPoints} note="pts" icon="trend" tone="brand" />
+        <Stat label="Comments" period="30 days" value={month.comments} icon="bubble" />
       </dl>
       <p className="mt-4 text-xs text-zinc-600">
         Running total of story points on {whose} tickets started and completed each day

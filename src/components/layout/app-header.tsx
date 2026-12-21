@@ -3,7 +3,6 @@ import Link from 'next/link';
 import { requireUser } from '@/lib/auth/dal';
 import { ROLE_LABELS } from '@/lib/auth/roles';
 import { listOpenSprints, listProjectMenu } from '@/lib/services/releases';
-import { logout } from '@/app/(app)/actions';
 import { canCreateProject, canCreateWorkItem } from '@/lib/auth/permissions';
 import { TASK_TYPE_LABELS } from '@/lib/tasks/constants';
 import { CREATABLE_TYPES } from '@/lib/tasks/creatable';
@@ -266,7 +265,6 @@ async function UserMenu() {
   return (
     <ProfileMenu
       user={{ id: user.id, name: user.name, email: user.email, roleLabel: ROLE_LABELS[user.role], avatar: user.avatar }}
-      signOut={logout}
     />
   );
 }

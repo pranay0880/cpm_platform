@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { startSessionFromAuthx } from '@/lib/auth/session';
+import { devSignInAs, startDevSession, startSessionFromAuthx } from '@/lib/auth/session';
 
 /** Set when this browser starts a sign-in; lets it reuse the token AuthX hands back (see startSessionFromAuthx). */
 const SIGN_IN_COOKIE = 'cadence_sign_in';
@@ -29,6 +29,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
     // Refused: show why on the branded sign-in page (/login?error=…), with the token gone from the URL.
     return refused(url.origin, result === 'invalid_token' ? 'sign_in_failed' : 'no_access');
+  }
+  if (devSignInAs() && !url.searchParams.has('authx')) {
+    // Local development: skip AuthX (see devSignInAs). ?as=<EmpId> comes from the sign-in page's picker;
+    // ?authx=1 uses AuthX after all.
+    const result = await startDevSession(url.searchParams.get('as'));
+    if (result !== 'ok') {
+      return refused(url.origin, 'no_access');
+    }
+    const done = NextResponse.redirect(new URL('/', url.origin), 303);
+    done.headers.set('Cache-Control', 'no-store');
+    return done;
   }
   const loginUrl = process.env.AUTHX_LOGIN_URL;
   if (!loginUrl) {

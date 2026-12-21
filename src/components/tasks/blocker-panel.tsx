@@ -10,7 +10,7 @@ const BUTTON =
 
 /**
  * The ticket's blocker: who raised it, since when and why, with Resolve; or, when nothing blocks it, a
- * "Mark as blocked" button that asks for the reason. Anyone can do either.
+ * quiet "Flag as blocked" button that asks for the reason (not shown on done tickets). Anyone can do either.
  */
 export function BlockerPanel({
   blocked,
@@ -66,9 +66,20 @@ export function BlockerPanel({
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="text-sm font-medium text-red-800 underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-red-700"
+          title="Something outside this ticket is stopping the work"
+          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
         >
-          Mark as blocked…
+          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              d="M3.5 14V2.5M3.5 3h8l-1.8 3 1.8 3h-8"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          Flag as blocked
         </button>
       </div>
     );

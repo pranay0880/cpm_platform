@@ -492,6 +492,14 @@ export async function markBlocked(
     if (task.blocked) {
       return { error: 'This ticket is already blocked.' };
     }
+    const project = await (
+      await getDb()
+    )
+      .collection<ProjectDoc>(COLLECTIONS.projects)
+      .findOne({ _id: task.projectId }, { projection: { statuses: 1 } });
+    if (project?.statuses.find((status) => status.id === task.statusId)?.category === 'done') {
+      return { error: 'A ticket that’s done can’t be blocked.' };
+    }
     const now = new Date();
     const blocked = { reason: reason.data, by: user.id, since: now };
     const saved = await inTransaction(async (session, tx) => {

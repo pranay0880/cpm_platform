@@ -2,6 +2,9 @@ import type { Metadata } from 'next';
 import { Suspense, type ReactNode } from 'react';
 import { redirect } from 'next/navigation';
 import { Logo, LogoMark } from '@/components/layout/logo';
+import { devSignInAs } from '@/lib/auth/session';
+import { listActivePeople } from '@/lib/authx/directory';
+import { ACCESS_LEVEL_LABELS } from '@/lib/auth/roles';
 
 export const metadata: Metadata = {
   title: 'Sign in',
@@ -48,6 +51,7 @@ async function SignInCard({ searchParams }: PageProps<'/login'>) {
     redirect(`/login/authx?${new URLSearchParams({ token })}`);
   }
   const signedOut = params.signed_out !== undefined;
+  const devDefault = devSignInAs();
   if (params.error === 'no_access' || params.error === 'sign_in_failed') {
     return <RefusedCard reason={params.error} />;
   }
@@ -74,12 +78,14 @@ async function SignInCard({ searchParams }: PageProps<'/login'>) {
           : 'Sign in with your AAPMOR account to see your work, boards and sprints.'}
       </p>
 
+      {devDefault && <DevSignIn defaultId={devDefault} />}
+
       {/* A plain link, not next/link: it leaves the app for AuthX. */}
       <a
-        href="/login/authx"
+        href={devDefault ? '/login/authx?authx=1' : '/login/authx'}
         className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-brand-700 px-4 py-3 text-sm font-semibold text-white shadow-[0_6px_16px_-6px_rgb(91_76_224/0.6)] hover:bg-brand-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-200"
       >
-        {signedOut ? 'Sign in again' : 'Continue with AuthX'}
+        {devDefault ? 'Use AuthX instead' : signedOut ? 'Sign in again' : 'Continue with AuthX'}
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <path d="M3.5 8h9M9 4.5 12.5 8 9 11.5" />
         </svg>
@@ -246,5 +252,39 @@ export default function LoginPage(props: PageProps<'/login'>) {
         </Suspense>
       </div>
     </main>
+  );
+}
+
+/** Local development only (DEV_SIGN_IN_AS): sign in as anyone with access, without AuthX. */
+async function DevSignIn({ defaultId }: { defaultId: string }) {
+  const people = await listActivePeople();
+  return (
+    <form action="/login/authx" method="get" className="mt-6 rounded-xl border border-dashed border-amber-300 bg-amber-50/70 p-4">
+      <p className="text-xs font-semibold text-amber-900">Local development · no AuthX</p>
+      <label htmlFor="dev-as" className="mt-2 block text-sm font-medium text-zinc-800">
+        Sign in as
+      </label>
+      <div className="mt-1.5 flex gap-2">
+        <select
+          id="dev-as"
+          name="as"
+          defaultValue={defaultId}
+          className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+        >
+          {people.map((person) => (
+            <option key={person.id} value={person.id}>
+              {person.name} · {person.id}
+              {person.level ? ` · ${ACCESS_LEVEL_LABELS[person.level]}` : ''}
+            </option>
+          ))}
+        </select>
+        <button
+          type="submit"
+          className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-semibold text-white hover:bg-zinc-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2"
+        >
+          Sign in
+        </button>
+      </div>
+    </form>
   );
 }
