@@ -8,6 +8,8 @@ const nextConfig = {
     serverActions: { bodySizeLimit: '5mb' },
     proxyClientMaxBodySize: '5mb',
   },
+  // Reads and writes the ticket import spreadsheets; plain Node code, so it is loaded as is, not bundled.
+  serverExternalPackages: ['exceljs'],
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

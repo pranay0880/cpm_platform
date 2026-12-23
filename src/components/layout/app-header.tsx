@@ -228,6 +228,23 @@ function ProjectIcon() {
   );
 }
 
+/** An arrow into a tray, drawn like the work-item type icons. */
+function ImportIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0">
+      <rect width="16" height="16" rx="3" fill="#15803d" />
+      <path
+        d="M8 3.5v5M5.8 6.6 8 8.8l2.2-2.2M4 9.5v2.5h8V9.5"
+        fill="none"
+        stroke="#fff"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 async function CreateMenu() {
   const user = await requireUser();
   const items = [
@@ -238,6 +255,9 @@ async function CreateMenu() {
           label: TASK_TYPE_LABELS[type],
           icon: <TaskTypeIcon type={type} decorative />,
         }))
+      : []),
+    ...(canCreateWorkItem()
+      ? [{ href: '/create/import', label: 'Import from Excel', icon: <ImportIcon /> }]
       : []),
   ];
   if (items.length === 0) {

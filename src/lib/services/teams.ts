@@ -237,6 +237,8 @@ type TaskRef = Pick<TaskDoc, 'taskCode' | 'title' | 'type'>;
 /** What happened, for the channel. */
 export type ChannelEvent = { actorId: string; projectId: ObjectId } & (
   | { kind: 'created'; task: TaskRef; assigneeId: string | null }
+  /** Several tickets created from a file; `codes` is e.g. "P1-0012 to P1-0040". */
+  | { kind: 'imported'; count: number; codes: string }
   | { kind: 'status'; task: TaskRef; from: string; to: string; done: boolean }
   | { kind: 'assigned'; task: TaskRef; to: string | null }
   | { kind: 'comment'; task: TaskRef; excerpt: string }
@@ -262,6 +264,8 @@ function eventKey(event: ChannelEvent): TeamsEventKey {
     case 'sprint_started':
     case 'sprint_completed':
       return 'sprint';
+    case 'imported':
+      return 'created';
     case 'leave_added':
     case 'leave_removed':
       return 'leave';
@@ -321,6 +325,14 @@ async function announceNow(event: ChannelEvent): Promise<void> {
         title: event.task.title,
         facts: [{ title: 'Assignee', value: event.assigneeId ? name(event.assigneeId) : 'Unassigned' }],
         url: link(`/tasks/${event.task.taskCode}`),
+      };
+      break;
+    case 'imported':
+      card = {
+        context,
+        headline: `${actor} imported ${event.count} tickets`,
+        title: event.codes,
+        url: link(`/projects/${project.projectCode}/backlog`),
       };
       break;
     case 'status':

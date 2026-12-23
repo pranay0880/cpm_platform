@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth/dal';
-import { canManageReleases } from '@/lib/auth/permissions';
+import { canCreateWorkItem, canManageReleases } from '@/lib/auth/permissions';
 import { getProjectBacklog } from '@/lib/services/backlog';
 import { ProjectTabs } from '@/components/projects/project-tabs';
 import { BacklogList } from '@/components/backlog/backlog-list';
@@ -41,15 +41,25 @@ async function BacklogView({ code }: { code: Promise<string> }) {
       <p className="text-sm text-zinc-600">{data.project.name}</p>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-zinc-900">Backlog</h1>
-        {canManageReleases(user, data.project) && (
-          <Link
-            href={`/projects/${projectCode}/sprints/new`}
-            className="inline-flex items-center gap-1.5 rounded-full bg-brand-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2"
-          >
-            <span aria-hidden="true">＋</span>
-            Create sprint
-          </Link>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canCreateWorkItem() && (
+            <Link
+              href={`/create/import?project=${encodeURIComponent(projectCode)}`}
+              className="inline-flex items-center rounded-full border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+            >
+              Import tickets
+            </Link>
+          )}
+          {canManageReleases(user, data.project) && (
+            <Link
+              href={`/projects/${projectCode}/sprints/new`}
+              className="inline-flex items-center gap-1.5 rounded-full bg-brand-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2"
+            >
+              <span aria-hidden="true">＋</span>
+              Create sprint
+            </Link>
+          )}
+        </div>
       </div>
       <ProjectTabs projectCode={projectCode} active="backlog" />
       <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-brand-50/70 px-3 py-1 text-xs text-brand-900 ring-1 ring-brand-100">

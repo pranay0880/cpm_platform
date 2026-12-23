@@ -153,6 +153,7 @@ scripts/
 | `/credits` | Credit points: your points, leaderboard, rules (Managers edit the values) |
 | `/calendar` | Month calendar of due dates, sprints, releases, deadlines and leave; add and remove leave; `?task=` opens the ticket side panel |
 | `/create/work-item`, `/create/project` | Create forms |
+| `/create/import`, `/create/import/sample` | Bulk ticket import from Excel; the sample workbook (`?project=`) |
 | `/attachments/[id]`, `/avatars/[userId]` | File streaming (route handlers) |
 | `/api/cron/reminders` | Daily job |
 
@@ -268,6 +269,15 @@ their own services.
   - Done items stay in the closed sprint. Unfinished items and their sub-tasks move to a chosen planned sprint, a newly created next sprint (`services/sprint-next.ts`: same release, name counted up, same length, starting today), or the backlog.
   - It records `completedAt` and `completedPoints`, plus a `task.sprint_changed` activity row for each moved item.
 - A sprint never closes by itself. Past its end date it shows as overdue, and its Scrum Masters get daily reminders.
+
+### 8.4a Bulk ticket import (`/create/import`)
+- **Opened from** Create → Import from Excel, or Import tickets on a project's backlog. Anyone who can create a ticket can import. Excel (.xlsx) only.
+- **Sample workbook** (`lib/import/sample.ts`): built per project, with dropdowns for type, priority, people and epics, and a "How to fill" sheet. The columns live in `lib/import/columns.ts`. **Type, Summary and Priority are required**; an empty required cell turns red in Excel.
+- **Limits**: 200 tickets and 2 MB per file. A workbook that would unpack to over 30 MB is refused.
+- **Check** (`services/import-tickets.ts → checkImport`): every row is checked with the same field rules as the ticket page (`EDIT_VALUE`), and every problem is listed by its row number. An epic can be named by key or summary, including one in the same file. Repeated summaries and past due dates are warnings only.
+- **Import**: the file is read and checked again on confirm. All tickets are created in one transaction, or none are. They go to the backlog in the first status, in file order.
+- **Notifications**: an assignee given several tickets gets one notification, and Teams gets one post (the "Ticket created" event).
+- Reading and writing workbooks uses `exceljs`. `package.json` overrides its `unzipper` and `uuid` with patched versions; keep those overrides.
 
 ### 8.5 Reports (`/projects/[code]/reports`)
 - **Data** (`services/sprint-reports.ts`):
